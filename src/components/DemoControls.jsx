@@ -19,22 +19,22 @@ export function DemoControls({
             initial={{ opacity: 0, y: 12, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.95 }}
-            className="mb-2 w-64 rounded-xl bg-[#221a14]/95 border border-amber-500/35 p-3 shadow-2xl backdrop-blur-md space-y-2"
+            className="mb-2 w-64 rounded-2xl bg-black/65 backdrop-blur-md border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] p-4 flex flex-col gap-2"
           >
-            <p className="text-[10px] font-mono-num uppercase tracking-widest text-amber-300/90 font-bold">
+            <p className="text-[12px] leading-[16px] font-medium font-mono-num uppercase tracking-widest text-[#f5b82e]">
               Demo Controls
             </p>
 
             <button
               type="button"
               onClick={onTogglePaneerStock}
-              className={`w-full px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
+              className={`w-full px-4 py-2 rounded-xl text-[12px] leading-[16px] font-medium flex items-center gap-2 transition cursor-pointer ${
                 paneerOutOfStock
-                  ? 'bg-red-900/60 text-red-200 border border-red-500/50'
-                  : 'bg-stone-800 hover:bg-stone-700 text-stone-200'
+                  ? 'bg-red-900/70 text-red-200 border border-red-400/50'
+                  : 'bg-white/15 hover:bg-white/25 text-white'
               }`}
             >
-              <PackageX className="w-3.5 h-3.5 shrink-0" />
+              <PackageX className="w-4 h-4 shrink-0" />
               {paneerOutOfStock
                 ? 'Restock Paneer Tikka'
                 : 'Mark Paneer Tikka Out of Stock'}
@@ -43,9 +43,9 @@ export function DemoControls({
             <button
               type="button"
               onClick={onSimulateFriendAdd}
-              className="w-full px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
+              className="w-full px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[12px] leading-[16px] font-medium flex items-center gap-2 transition cursor-pointer"
             >
-              <UserPlus className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <UserPlus className="w-4 h-4 shrink-0 text-[#f5b82e]" />
               + Simulate Friend Adding Item
             </button>
 
@@ -53,9 +53,9 @@ export function DemoControls({
               <button
                 type="button"
                 onClick={onSkipGraceTimer}
-                className="w-full px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
+                className="w-full px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[12px] leading-[16px] font-medium flex items-center gap-2 transition cursor-pointer"
               >
-                <TimerOff className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                <TimerOff className="w-4 h-4 shrink-0 text-emerald-400" />
                 Skip 60s Grace Timer
               </button>
             )}
@@ -67,7 +67,7 @@ export function DemoControls({
         type="button"
         onClick={() => setOpen((o) => !o)}
         title="Demo Controls"
-        className="w-10 h-10 rounded-full bg-[#2a2018]/90 hover:bg-[#3a2c21] border border-amber-500/40 text-amber-300 shadow-lg flex items-center justify-center transition cursor-pointer"
+        className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md border border-white/30 text-[#f5b82e] shadow-lg flex items-center justify-center transition cursor-pointer hover:bg-black/65"
       >
         <Settings className={`w-4 h-4 transition-transform ${open ? 'rotate-90' : ''}`} />
       </button>

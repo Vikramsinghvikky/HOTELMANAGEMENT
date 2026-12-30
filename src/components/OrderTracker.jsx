@@ -40,41 +40,42 @@ export function OrderTracker({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-[#0d6f79]/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-      {/* Vibrant Red-and-Gold Scalloped/Mandala Border Frame */}
+    <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
       <motion.div
         initial={{ opacity: 0, scale: 0.92, y: 24 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-        className="w-full max-w-2xl p-2.5 sm:p-3 rounded-3xl mandala-border border-4 border-[#1f1a17] shadow-[10px_10px_0_#1f1a17,0_25px_55px_rgba(0,0,0,0.5)] my-auto"
+        className="w-full max-w-2xl p-2 rounded-3xl mandala-border border border-white/30 shadow-[0_24px_48px_rgba(0,0,0,0.5)] my-auto"
       >
-        <div className="bg-[#fff8e7] text-[#1f1a17] rounded-2xl border-2 border-[#1f1a17] p-5 sm:p-6 space-y-5">
+        <div className="bg-[#fff8e7] text-[#1f1a17] rounded-2xl p-6 flex flex-col gap-6">
           {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-dashed border-stone-300 pb-4">
-            <div>
-              <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#d63826] text-white text-[10px] font-mono-num font-extrabold uppercase tracking-widest">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-dashed border-stone-300 pb-4">
+            <div className="flex flex-col gap-2">
+              <span className="inline-block self-start px-2 py-0.5 rounded-full bg-[#d63826] text-white text-[12px] leading-[16px] font-medium font-mono-num uppercase tracking-wider">
                 SmartDine OS • Table #{tableNumber}
               </span>
-              <h2 className="text-2xl font-serif-display font-bold mt-1">
+              <h2 className="text-[20px] leading-[24px] font-bold font-display">
                 {isPreparing ? 'Kitchen is Preparing!' : 'Order Confirmed'}
               </h2>
             </div>
 
             {isPreparing ? (
-              <div className="px-4 py-2 rounded-xl bg-emerald-100 border-2 border-emerald-700 text-emerald-900 flex items-center gap-2.5">
+              <div className="px-4 py-2 rounded-xl bg-emerald-100 border border-emerald-600 text-emerald-900 flex items-center gap-2">
                 <ChefHat className="w-5 h-5 text-emerald-700" />
-                <div>
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                <div className="flex flex-col">
+                  <span className="text-[12px] leading-[16px] font-medium uppercase text-emerald-700">
                     AI Kitchen ETA
-                  </p>
-                  <p className="font-mono-num font-extrabold text-sm">Est. 14 mins</p>
+                  </span>
+                  <span className="font-mono-num text-[14px] leading-[20px] font-medium">
+                    Est. 14 mins
+                  </span>
                 </div>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={onSkipGrace}
-                className="px-3.5 py-2 rounded-xl bg-[#f5b82e] hover:bg-[#fbbf24] text-[#1f1a17] text-xs font-extrabold border-2 border-[#1f1a17] shadow-[2px_2px_0_#1f1a17] transition cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[#f5b82e] hover:bg-[#fbbf24] text-[#1f1a17] text-[14px] leading-[20px] font-medium shadow-[0_4px_0_rgba(0,0,0,0.25)] transition cursor-pointer"
               >
                 Simulate Chef Started Cooking
               </button>
@@ -82,9 +83,9 @@ export function OrderTracker({
           </div>
 
           {/* 60-Second Grace Lock Bar */}
-          <div className="p-4 rounded-xl bg-white border-2 border-[#1f1a17] shadow-sm">
-            <div className="flex items-center justify-between gap-2 mb-2.5">
-              <span className="text-xs sm:text-sm font-extrabold flex items-center gap-2">
+          <div className="p-4 rounded-xl bg-white border border-stone-200 shadow-sm flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[14px] leading-[20px] font-medium flex items-center gap-2">
                 {isPreparing ? (
                   <>
                     <Lock className="w-4 h-4 text-[#d63826]" />
@@ -94,7 +95,7 @@ export function OrderTracker({
                   <>
                     <Clock className="w-4 h-4 text-[#d63826]" />
                     You can edit or cancel for{' '}
-                    <span className="font-mono-num text-[#d63826] font-extrabold">
+                    <span className="font-mono-num text-[#d63826]">
                       {graceSeconds}s
                     </span>
                   </>
@@ -105,18 +106,18 @@ export function OrderTracker({
                 type="button"
                 disabled={isPreparing}
                 onClick={onCancelOrder}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 border-2 border-[#1f1a17] transition ${
+                className={`px-4 py-2 rounded-xl text-[14px] leading-[20px] font-medium flex items-center gap-2 transition ${
                   isPreparing
-                    ? 'bg-stone-200 text-stone-400 border-stone-300 cursor-not-allowed'
-                    : 'bg-[#d63826] hover:bg-[#e04330] text-white shadow-[2px_2px_0_#1f1a17] cursor-pointer'
+                    ? 'bg-stone-200 text-stone-400 cursor-not-allowed'
+                    : 'bg-[#d63826] hover:bg-[#e04330] text-white cursor-pointer'
                 }`}
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-4 h-4" />
                 {isPreparing ? 'Locked' : 'Edit / Cancel'}
               </button>
             </div>
 
-            <div className="w-full h-3 bg-stone-200 rounded-full overflow-hidden border border-[#1f1a17]">
+            <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
               <motion.div
                 className={`h-full ${isPreparing ? 'bg-emerald-600' : 'bg-[#f5b82e]'}`}
                 initial={false}
@@ -129,17 +130,17 @@ export function OrderTracker({
           </div>
 
           {/* Per-Person Split Bill */}
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-extrabold uppercase tracking-wide">
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[20px] leading-[24px] font-bold font-display">
                 Per-Person Split Bill
               </h3>
-              <span className="font-mono-num font-extrabold text-sm text-[#d63826]">
+              <span className="font-mono-num text-[14px] leading-[20px] font-medium text-[#d63826]">
                 Total: ₹{cartItems.reduce((s, i) => s + i.price * i.qty, 0).toFixed(2)}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-64 overflow-y-auto custom-scroll pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-64 overflow-y-auto custom-scroll pr-2">
               {Object.entries(groupedByMember).map(([memberName, data]) => {
                 const isPaid = paidMembers[memberName];
                 const isYou = memberName === currentUser;
@@ -147,19 +148,19 @@ export function OrderTracker({
                 return (
                   <div
                     key={memberName}
-                    className="rounded-xl bg-white p-3.5 border-2 border-[#1f1a17] flex flex-col justify-between"
+                    className="rounded-xl bg-white p-4 border border-stone-200 flex flex-col justify-between gap-4"
                   >
-                    <div>
-                      <div className="flex items-center justify-between border-b border-stone-200 pb-1.5 mb-2">
-                        <span className="font-extrabold text-sm">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between border-b border-stone-200 pb-2">
+                        <span className="text-[14px] leading-[20px] font-medium">
                           {isYou ? `${memberName} (You)` : memberName}
                         </span>
-                        <span className="font-mono-num font-extrabold text-sm text-[#d63826]">
+                        <span className="font-mono-num text-[14px] leading-[20px] font-medium text-[#d63826]">
                           ₹{data.total.toFixed(2)}
                         </span>
                       </div>
 
-                      <ul className="space-y-1 text-xs font-mono-num text-stone-700 mb-3">
+                      <ul className="flex flex-col gap-2 text-[12px] leading-[16px] font-medium font-mono-num text-stone-700">
                         {data.items.map((item) => (
                           <li key={`${memberName}-${item.id}`} className="flex justify-between">
                             <span>
@@ -172,7 +173,7 @@ export function OrderTracker({
                     </div>
 
                     {isPaid ? (
-                      <div className="w-full py-1.5 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-extrabold flex items-center justify-center gap-1.5 border border-emerald-600">
+                      <div className="w-full py-2 rounded-xl bg-emerald-100 text-emerald-900 text-[14px] leading-[20px] font-medium flex items-center justify-center gap-2 border border-emerald-500">
                         <CheckCircle2 className="w-4 h-4" />
                         Paid via UPI
                       </div>
@@ -182,9 +183,9 @@ export function OrderTracker({
                         onClick={() =>
                           setUpiModalMember({ name: memberName, total: data.total })
                         }
-                        className="w-full py-2 rounded-lg bg-[#1f1a17] hover:bg-stone-800 text-[#f5b82e] text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        className="w-full py-2 rounded-xl bg-[#1f1a17] hover:bg-stone-800 text-[#f5b82e] text-[14px] leading-[20px] font-medium flex items-center justify-center gap-2 transition cursor-pointer"
                       >
-                        <Smartphone className="w-3.5 h-3.5" />
+                        <Smartphone className="w-4 h-4" />
                         Pay My Share (UPI)
                       </button>
                     )}
@@ -209,7 +210,7 @@ export function OrderTracker({
               initial={{ scale: 0.92, y: 16 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.92, y: 16 }}
-              className="w-full max-w-sm rounded-2xl bg-[#fff8e7] text-[#1f1a17] p-6 border-4 border-[#1f1a17] shadow-[8px_8px_0_#1f1a17] relative"
+              className="w-full max-w-sm rounded-2xl bg-[#fff8e7] text-[#1f1a17] p-6 border border-white/40 shadow-2xl relative flex flex-col gap-4"
             >
               <button
                 type="button"
@@ -219,19 +220,23 @@ export function OrderTracker({
                 <X className="w-5 h-5" />
               </button>
 
-              <p className="text-[10px] font-mono-num uppercase tracking-widest text-[#d63826] font-extrabold">
-                Simulated UPI Checkout
-              </p>
-              <h3 className="text-xl font-bold mt-1">
-                Pay ₹{upiModalMember.total.toFixed(2)}
-              </h3>
-              <p className="text-xs text-stone-700 mt-1">
-                Paying share for <strong>{upiModalMember.name}</strong> at Table #{tableNumber}
-              </p>
+              <div className="flex flex-col gap-2">
+                <p className="text-[12px] leading-[16px] font-medium font-mono-num uppercase tracking-widest text-[#d63826]">
+                  Simulated UPI Checkout
+                </p>
+                <h3 className="text-[20px] leading-[24px] font-bold font-display">
+                  Pay ₹{upiModalMember.total.toFixed(2)}
+                </h3>
+                <p className="text-[12px] leading-[16px] font-medium text-stone-700">
+                  Paying share for <strong>{upiModalMember.name}</strong> at Table #{tableNumber}
+                </p>
+              </div>
 
-              <div className="my-4 p-3.5 rounded-xl bg-white border-2 border-[#1f1a17] text-center">
-                <p className="font-mono-num text-[10px] text-stone-500 mb-0.5">UPI ID</p>
-                <p className="font-mono-num font-extrabold text-sm">
+              <div className="p-4 rounded-xl bg-white border border-stone-200 text-center flex flex-col gap-2">
+                <p className="font-mono-num text-[12px] leading-[16px] font-medium text-stone-500">
+                  UPI ID
+                </p>
+                <p className="font-mono-num text-[14px] leading-[20px] font-medium">
                   tikkahouse.table{tableNumber}@okaxis
                 </p>
               </div>
@@ -239,7 +244,7 @@ export function OrderTracker({
               <button
                 type="button"
                 onClick={handleConfirmUpi}
-                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm border-2 border-[#1f1a17] shadow-[0_4px_0_#1f1a17] transition cursor-pointer"
+                className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[14px] leading-[20px] font-medium shadow-[0_4px_0_rgba(0,0,0,0.3)] transition cursor-pointer"
               >
                 Confirm UPI Payment
               </button>

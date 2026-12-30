@@ -25,8 +25,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'paneer-tikka',
-    desc: 'Char-grilled cottage cheese & bell peppers',
+    image: 'https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-orange-500 to-amber-700',
   },
   {
     id: 'chicken-seekh',
@@ -37,8 +37,8 @@ export const INITIAL_MENU = [
     veg: false,
     in_stock: true,
     hot: true,
-    visual: 'seekh',
-    desc: 'Minced spiced chicken skewers, mint chutney',
+    image: 'https://images.unsplash.com/photo-1599487488170-d11ec9c172f0?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-red-700 to-amber-900',
   },
   {
     id: 'hara-bhara-kebab',
@@ -49,8 +49,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'kebab',
-    desc: 'Spinach, green pea & roasted cashew medallions',
+    image: 'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-emerald-600 to-green-900',
   },
 
   // Curries (3 trays)
@@ -63,8 +63,8 @@ export const INITIAL_MENU = [
     veg: false,
     in_stock: true,
     hot: true,
-    visual: 'butter-curry',
-    desc: 'Tandoori pulled chicken in velvety makhani gravy',
+    image: 'https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-orange-600 to-red-800',
   },
   {
     id: 'paneer-lababdar',
@@ -75,8 +75,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'paneer-curry',
-    desc: 'Simmered tomato-cashew gravy with paneer',
+    image: 'https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-500 to-orange-800',
   },
   {
     id: 'mutton-rogan-josh',
@@ -87,8 +87,8 @@ export const INITIAL_MENU = [
     veg: false,
     in_stock: true,
     hot: true,
-    visual: 'rogan-josh',
-    desc: 'Slow-braised Kashmiri lamb with ratan jot',
+    image: 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-red-800 to-stone-900',
   },
 
   // Dal & Rice (3 trays)
@@ -101,8 +101,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'jeera-rice',
-    desc: 'Aged long-grain basmati with roasted cumin',
+    image: 'https://images.unsplash.com/photo-1596797038530-2c107229654b?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-100 to-amber-300',
   },
   {
     id: 'dal-makhani',
@@ -113,8 +113,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'dal-makhani',
-    desc: '24-hour slow-simmered black urad lentils',
+    image: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-800 to-stone-900',
   },
   {
     id: 'dum-biryani',
@@ -125,8 +125,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'biryani',
-    desc: 'Saffron-infused basmati layered with spices',
+    image: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-400 to-orange-700',
   },
 
   // Tandoor (3 trays)
@@ -139,8 +139,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'naan',
-    desc: 'Charred clay-oven flatbread with butter',
+    image: 'https://images.unsplash.com/photo-1626074353765-517a681e40be?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-200 to-amber-500',
   },
   {
     id: 'garlic-naan',
@@ -151,8 +151,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'garlic-naan',
-    desc: 'Roasted garlic & fresh coriander naan',
+    image: 'https://images.unsplash.com/photo-1610192244261-3f33de3f55e4?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-300 to-yellow-600',
   },
   {
     id: 'laccha-paratha',
@@ -163,8 +163,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'paratha',
-    desc: 'Flaky multi-layered whole wheat bread',
+    image: 'https://images.unsplash.com/photo-1565557623262-b51c2513a641?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-400 to-amber-700',
   },
 
   // Drinks & Sweets (3 trays)
@@ -177,8 +177,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: false,
-    visual: 'mango-lassi',
-    desc: 'Alphonso mango churned with farm dahi',
+    image: 'https://images.unsplash.com/photo-1527661591475-527312dd65f5?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-400 to-orange-500',
   },
   {
     id: 'masala-chaas',
@@ -189,8 +189,8 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: false,
-    visual: 'chaas',
-    desc: 'Spiced buttermilk with roasted jeera & mint',
+    image: 'https://images.unsplash.com/photo-1571091718767-18b5b1457add?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-stone-100 to-stone-300',
   },
   {
     id: 'gulab-jamun',
@@ -201,7 +201,7 @@ export const INITIAL_MENU = [
     veg: true,
     in_stock: true,
     hot: true,
-    visual: 'kebab',
-    desc: 'Warm khoya dumplings in cardamom syrup',
+    image: 'https://images.unsplash.com/photo-1666190092159-3171cf0fbb12?auto=format&fit=crop&w=500&q=80',
+    fallbackGradient: 'from-amber-700 to-red-900',
   },
 ];

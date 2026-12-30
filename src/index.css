@@ -2,57 +2,54 @@
 
 @layer base {
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: #18b5c4;
     color: #1f1a17;
     overflow-x: hidden;
   }
 
-  h1, h2, h3, .font-serif-display {
-    font-family: 'Playfair Display', Georgia, serif;
+  h1, h2, h3, .font-display {
+    font-family: 'Fredoka', cursive, sans-serif;
   }
 
   .font-mono-num {
     font-family: 'JetBrains Mono', monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  .font-led {
+    font-family: 'VT323', 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-/* Vibrant Turquoise / Teal Pop-Art Tabletop with Fine-Grain & Vignette */
+/* Vibrant Turquoise Tabletop with Overhead Spotlight */
 .popart-tabletop {
   background-color: #18b5c4;
   background-image:
-    radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.14) 0%, rgba(10, 118, 130, 0.42) 85%),
-    repeating-linear-gradient(
-      0deg,
-      rgba(255, 255, 255, 0.025) 0px,
-      rgba(255, 255, 255, 0.025) 1px,
-      transparent 1px,
-      transparent 3px
-    ),
-    repeating-linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.02) 0px,
-      rgba(0, 0, 0, 0.02) 1px,
-      transparent 1px,
-      transparent 3px
-    );
+    radial-gradient(circle at 50% 42%, rgba(255, 250, 225, 0.24) 0%, rgba(24, 181, 196, 0.1) 42%, rgba(7, 88, 98, 0.45) 90%);
 }
 
-/* Gleaming Stainless Steel */
+/* Subtle SVG Noise / Paper Grain Overlay */
+.noise-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  opacity: 0.04;
+}
+
+/* Multi-Stop Gleaming Stainless Steel */
 .brushed-steel {
   background: linear-gradient(
     135deg,
-    #dce1e6 0%,
-    #f4f6f8 22%,
-    #bcc4cc 48%,
-    #e7ebef 72%,
-    #aeb7c0 100%
+    #d4dade 0%,
+    #f7f9fb 18%,
+    #b7c0c9 38%,
+    #eef2f5 58%,
+    #9ea8b2 78%,
+    #dce2e8 100%
   );
   box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.9),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.28),
-    0 12px 24px rgba(8, 65, 73, 0.35);
+    inset 0 2px 3px rgba(255, 255, 255, 0.95),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.28);
 }
 
 /* Ribbed Stainless-Steel Chafing Lid */
@@ -60,50 +57,48 @@
   background:
     repeating-linear-gradient(
       90deg,
-      rgba(255, 255, 255, 0.22) 0px,
-      rgba(255, 255, 255, 0.22) 4px,
-      rgba(0, 0, 0, 0.14) 4px,
-      rgba(0, 0, 0, 0.14) 8px
+      rgba(255, 255, 255, 0.26) 0px,
+      rgba(255, 255, 255, 0.26) 4px,
+      rgba(0, 0, 0, 0.15) 4px,
+      rgba(0, 0, 0, 0.15) 8px
     ),
-    linear-gradient(180deg, #e8ecf0 0%, #b4bdc6 50%, #8f99a3 100%);
+    linear-gradient(180deg, #eff2f5 0%, #c1c9d1 45%, #8f99a3 100%);
   box-shadow:
-    inset 0 2px 4px rgba(255, 255, 255, 0.8),
+    inset 0 2px 5px rgba(255, 255, 255, 0.85),
     inset 0 -4px 8px rgba(0, 0, 0, 0.35);
 }
 
-/* Thali Metallic Rim */
+/* Multi-Stop Conic Thali Metallic Rim */
 .thali-rim {
   background: conic-gradient(
-    from 210deg,
-    #959da6,
-    #f2f4f7,
-    #b7bfc7,
+    from 200deg,
+    #8d959e,
+    #f6f8fa,
+    #aeb7c0,
     #ffffff,
-    #868f98,
-    #dfe4e8,
-    #a1aab3,
-    #f5f7f9,
-    #959da6
+    #7f8892,
+    #e5eaee,
+    #9ca5ae,
+    #f7f9fb,
+    #8d959e
   );
   box-shadow:
-    0 26px 52px rgba(7, 68, 76, 0.48),
-    0 6px 14px rgba(0, 0, 0, 0.28),
-    inset 0 3px 5px rgba(255, 255, 255, 0.95),
+    inset 0 3px 6px rgba(255, 255, 255, 0.95),
     inset 0 -5px 10px rgba(0, 0, 0, 0.38);
 }
 
 .thali-well {
   background: radial-gradient(
-    circle at 36% 32%,
-    #f6f8fa 0%,
-    #d4dbe1 50%,
-    #b4bcc5 82%,
-    #959ea8 100%
+    circle at 35% 30%,
+    #fafbfc 0%,
+    #d6dde3 48%,
+    #b2bbc4 80%,
+    #8f98a2 100%
   );
   box-shadow:
-    inset 0 6px 14px rgba(0, 0, 0, 0.32),
-    inset 0 -2px 4px rgba(255, 255, 255, 0.85),
-    0 1px 2px rgba(255, 255, 255, 0.75);
+    inset 0 6px 14px rgba(0, 0, 0, 0.34),
+    inset 0 -2px 4px rgba(255, 255, 255, 0.9),
+    0 1px 2px rgba(255, 255, 255, 0.8);
 }
 
 /* Upward-Printing Receipt Serrated Top Edge */
