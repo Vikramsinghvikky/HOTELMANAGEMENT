@@ -24,10 +24,15 @@ app = FastAPI(title="SmartDine OS Backend", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:5174", "*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin"],
 )
 
 
@@ -216,7 +221,14 @@ def verify_table(table_no: int, payload: VerifyTableRequest, request: Request, d
         raise HTTPException(status_code=404, detail="Table not found")
 
     if payload.qr_id and table.qr_id and payload.qr_id != table.qr_id:
-        raise HTTPException(status_code=403, detail="QR ID does not match this table")
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error_code": "QR_MISMATCH",
+                "detail": "QR ID does not match this table",
+                "allow_pin_fallback": True,
+            },
+        )
 
     # 1. Anti-VPN / Proxy & GPS Spoof Check (disables PIN fallback when flagged)
     vpn_res = check_ip_vpn_or_proxy(request, payload.client_timezone)
@@ -258,17 +270,27 @@ def verify_table(table_no: int, payload: VerifyTableRequest, request: Request, d
         effective_dist = geo["effective_distance_meters"]
         weak_signal = geo["weak_signal"]
         geo_msg = geo["message"]
+        outcome = "PASS" if gps_valid else ("FAIL (WEAK_GPS)" if weak_signal else "FAIL (OUTSIDE)")
+        print(
+            f"[GEO CHECK] table={table_no} got=({payload.lat:.6f}, {payload.lng:.6f}) "
+            f"acc=±{payload.accuracy}m target=({hotel_loc['lat']}, {hotel_loc['lng']}) "
+            f"raw_dist={dist}m eff_dist={effective_dist}m radius={hotel_loc['radius_meters']}m "
+            f"max_acc={hotel_loc['max_accuracy_meters']}m -> {outcome}"
+        )
 
     if not (gps_valid or pin_valid or DEV_BYPASS_GPS):
+        err_code = "WEAK_GPS" if weak_signal else "OUTSIDE"
         raise HTTPException(
             status_code=403,
             detail={
-                "error_code": "WEAK_GPS" if weak_signal else "OUTSIDE_GEOFENCE",
+                "error_code": err_code,
                 "detail": geo_msg or "Outside restaurant location",
                 "distance_meters": dist,
                 "raw_distance_meters": dist,
                 "effective_distance_meters": effective_dist,
                 "accuracy_meters": payload.accuracy,
+                "max_accuracy_meters": hotel_loc["max_accuracy_meters"] if payload.lat is not None else None,
+                "radius_meters": hotel_loc["radius_meters"] if payload.lat is not None else None,
                 "requires_pin": True,
                 "allow_pin_fallback": True,
             },
@@ -579,6 +601,10 @@ async def cancel_order_batch(batch_id: int, db: Session = Depends(get_db)):
     return cancel_event
 
 
+class ApproveBatchRequest(BaseModel):
+    reassign_to_me: bool = False
+
+
 class RejectBatchRequest(BaseModel):
     reason: str = "Unverified table"
 
@@ -591,9 +617,78 @@ class ShiftStatusRequest(BaseModel):
     is_on_shift: bool
 
 
+@app.get("/api/waiter/pending-approvals")
+def get_waiter_pending_approvals(
+    scope: str = "all",
+    user_payload: dict = Depends(require_role("WAITER", "OWNER")),
+    db: Session = Depends(get_db),
+):
+    caller = db.query(StaffUser).filter(StaffUser.username == user_payload.get("sub")).first()
+    caller_id = caller.id if caller else None
+
+    rows = (
+        db.query(OrderBatch)
+        .filter(
+            (OrderBatch.approval_status == "PENDING_WAITER_APPROVAL")
+            | (
+                (OrderBatch.approval_status.is_(None))
+                & (OrderBatch.status.notin_(["READY", "SERVED", "CANCELLED", "REJECTED"]))
+            )
+        )
+        .order_by(OrderBatch.id.asc())
+        .all()
+    )
+
+    result = []
+    for b in rows:
+        raw_items = json.loads(b.items_json or "[]")
+        items = []
+        batch_total = 0.0
+        guest_names = set()
+        for it in raw_items:
+            qty = int(it.get("qty", 1))
+            unit_price = float(it.get("price", 0))
+            line_total = round(unit_price * qty, 2)
+            batch_total += line_total
+            if it.get("member_name"):
+                guest_names.add(it["member_name"])
+            items.append(
+                {
+                    "item_id": it.get("item_id"),
+                    "name": it.get("name"),
+                    "qty": qty,
+                    "unit_price": unit_price,
+                    "line_total": line_total,
+                    "member_name": it.get("member_name", "Guest"),
+                    "station": it.get("station", "MAIN_KITCHEN"),
+                }
+            )
+        is_mine = bool(caller_id and b.assigned_waiter_id == caller_id)
+        if scope == "mine" and not is_mine:
+            continue
+        result.append(
+            {
+                "batch_id": b.id,
+                "table_no": b.table_no,
+                "guest_name": ", ".join(sorted(guest_names)) or "Guest",
+                "items": items,
+                "batch_total": round(batch_total, 2),
+                "assigned_waiter_id": b.assigned_waiter_id,
+                "assigned_waiter_name": b.assigned_waiter_name or "Unassigned",
+                "is_assigned_to_me": is_mine,
+                "is_flagged_prank": b.is_flagged_prank,
+                "created_at": b.created_at,
+                "approval_status": b.approval_status or "PENDING_WAITER_APPROVAL",
+                "status": b.status,
+            }
+        )
+    return result
+
+
 @app.post("/api/waiter/batch/{batch_id}/approve")
 async def approve_waiter_batch(
     batch_id: int,
+    payload: Optional[ApproveBatchRequest] = None,
     user_payload: dict = Depends(require_role("WAITER", "OWNER")),
     db: Session = Depends(get_db),
 ):
@@ -602,8 +697,17 @@ async def approve_waiter_batch(
         raise HTTPException(status_code=404, detail="Order batch not found")
 
     caller = db.query(StaffUser).filter(StaffUser.username == user_payload.get("sub")).first()
+    reassign = bool(payload and payload.reassign_to_me)
     if caller and caller.role == "WAITER" and batch.assigned_waiter_id and batch.assigned_waiter_id != caller.id:
-        raise HTTPException(status_code=403, detail="Only the assigned waiter can approve this order")
+        assigned_user = db.query(StaffUser).filter(StaffUser.id == batch.assigned_waiter_id).first()
+        assigned_on_shift = bool(assigned_user and assigned_user.is_active and assigned_user.is_on_shift)
+        if assigned_on_shift and not reassign:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Assigned to {batch.assigned_waiter_name or 'another waiter'}. Use Take Over & Approve if covering.",
+            )
+        batch.assigned_waiter_id = caller.id
+        batch.assigned_waiter_name = caller.full_name
 
     batch.approval_status = "APPROVED"
     batch.status = "NEW"
@@ -614,6 +718,9 @@ async def approve_waiter_batch(
     db.commit()
     db.refresh(batch)
 
+    approver_name = caller.full_name if caller else (batch.assigned_waiter_name or "Waiter")
+    print(f"[ORDER FLOW] batch={batch.id} table={batch.table_no} approval=APPROVED status=NEW actor={user_payload.get('sub')}")
+
     items = json.loads(batch.items_json)
     kitchen_event = {
         "event": "NEW_APPROVED_KOT",
@@ -623,26 +730,30 @@ async def approve_waiter_batch(
         "status": "NEW",
         "approval_status": "APPROVED",
         "assigned_waiter_name": batch.assigned_waiter_name,
-        "approved_by_waiter_name": caller.full_name if caller else batch.assigned_waiter_name,
+        "approved_by_waiter_name": approver_name,
         "predicted_wait_mins": batch.predicted_wait_mins,
         "is_flagged_prank": batch.is_flagged_prank,
         "created_at": batch.created_at,
     }
     await manager.broadcast("kitchen", kitchen_event)
     await manager.broadcast("waiter", {
+        "type": "BATCH_STATUS_UPDATED",
         "event": "BATCH_STATUS_UPDATED",
         "batch_id": batch.id,
         "table_no": batch.table_no,
         "status": "NEW",
         "approval_status": "APPROVED",
+        "approved_by_waiter_name": approver_name,
     })
-    await manager.broadcast(f"table:{batch.table_no}", {
+    await manager.broadcast(f"table:{int(batch.table_no)}", {
+        "type": "BATCH_STATUS_UPDATED",
         "event": "BATCH_STATUS_UPDATED",
         "batch_id": batch.id,
         "table_no": batch.table_no,
-        "status": "APPROVED",
+        "status": "NEW",
         "approval_status": "APPROVED",
         "assigned_waiter_name": batch.assigned_waiter_name,
+        "approved_by_waiter_name": approver_name,
     })
     return kitchen_event
 
@@ -858,19 +969,40 @@ async def update_kitchen_batch_status(
             detail="Order cannot be prepared until the assigned waiter approves it.",
         )
 
-    if payload.status not in {"PREPARING", "READY", "SERVED"}:
+    raw_status = (payload.status or "").strip().upper()
+    alias_map = {
+        "COOKING": "PREPARING",
+        "READY_TO_SERVE": "READY",
+        "DONE": "SERVED",
+        "COMPLETED": "SERVED",
+        "DELIVERED": "SERVED",
+    }
+    normalized_status = alias_map.get(raw_status, raw_status)
+    if normalized_status not in {"PREPARING", "READY", "SERVED"}:
         raise HTTPException(status_code=400, detail="Invalid kitchen status")
 
-    batch.status = payload.status
+    old_status = batch.status
+    batch.status = normalized_status
     db.commit()
+    db.refresh(batch)
+
+    table_channel = f"table:{int(batch.table_no)}"
+    ws_count = len(manager.channels.get(table_channel, []))
+    print(f"[ORDER FLOW] batch={batch.id} table={batch.table_no} approval={batch.approval_status} status={batch.status} actor=KITCHEN")
+    print(f"[KITCHEN STATUS] batch={batch.id} table={batch.table_no} {old_status} -> {batch.status} (ws_clients={ws_count})")
 
     status_event = {
-        "event": "KITCHEN_STATUS_UPDATED",
+        "type": "BATCH_STATUS_UPDATED",
+        "event": "BATCH_STATUS_UPDATED",
         "batch_id": batch.id,
         "table_no": batch.table_no,
         "status": batch.status,
+        "approval_status": batch.approval_status,
+        "assigned_waiter_name": batch.assigned_waiter_name,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
     }
-    await manager.broadcast(f"table:{batch.table_no}", status_event)
+    await manager.broadcast(table_channel, status_event)
+    await manager.broadcast("kitchen", status_event)
     await manager.broadcast("waiter", status_event)
     return status_event
 

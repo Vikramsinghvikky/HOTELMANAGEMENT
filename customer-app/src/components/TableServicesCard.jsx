@@ -106,7 +106,7 @@ export function TableServicesCard({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#F1B434] flex items-center gap-1.5">
                   <MapPin className="w-4 h-4" />
-                  Table Check-In (13.927189, 75.580430)
+                  Table Check-In (13.926911, 75.580395)
                 </span>
                 <button
                   type="button"

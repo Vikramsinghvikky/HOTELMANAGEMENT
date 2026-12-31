@@ -135,6 +135,21 @@ export function StaffLogin({ expectedRole }) {
             <Lock className="w-4 h-4" />
             {loading ? 'Signing In...' : 'Sign In'}
           </button>
+
+          {import.meta.env.DEV && (
+            <button
+              type="button"
+              onClick={() => {
+                setCoords({ lat: 13.926911, lng: 75.580395, accuracy: 18 });
+                setGpsState('ok');
+                setGpsMsg('Dev GPS Ready ✓ (13.926911, 75.580395 • ±18m)');
+                setError('');
+              }}
+              className="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs font-bold cursor-pointer"
+            >
+              Dev: Simulate Inside Hotel GPS
+            </button>
+          )}
         </form>
       </div>
     </div>

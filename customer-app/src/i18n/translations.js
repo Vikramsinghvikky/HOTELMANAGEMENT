@@ -536,3 +536,68 @@ Object.keys(LOCATION_GATE_UPDATES).forEach((code) => {
     Object.assign(TRANSLATIONS[code], LOCATION_GATE_UPDATES[code]);
   }
 });
+
+const THALI_UI_UPDATES = {
+  en: {
+    addedCount: '{count} added',
+    brassThali: 'Brass Thali',
+    steelThali: 'Steel Thali',
+    bananaLeaf: 'Banana Leaf',
+    emptyThaliHint: 'Tap + on any dish to serve your thali',
+    moreOnKot: '+{count} more on KOT',
+  },
+  kn: {
+    addedCount: '{count} ಸೇರಿಸಲಾಗಿದೆ',
+    brassThali: 'ಹಿತ್ತಾಳೆ ಥಾಲಿ',
+    steelThali: 'ಸ್ಟೀಲ್ ಥಾಲಿ',
+    bananaLeaf: 'ಬಾಳೆ ಎಲೆ',
+    emptyThaliHint: 'ನಿಮ್ಮ ಥಾಲಿ ಬಡಿಸಲು ಯಾವುದೇ ಖಾದ್ಯದ ಮೇಲೆ + ಒತ್ತಿ',
+    moreOnKot: 'KOT ನಲ್ಲಿ +{count} ಹೆಚ್ಚು',
+  },
+  hi: {
+    addedCount: '{count} जोड़े गए',
+    brassThali: 'पीतल थाली',
+    steelThali: 'स्टील थाली',
+    bananaLeaf: 'केले का पत्ता',
+    emptyThaliHint: 'अपनी थाली सजाने के लिए किसी भी डिश पर + दबाएं',
+    moreOnKot: 'KOT पर +{count} और',
+  },
+  ta: {
+    addedCount: '{count} சேர்க்கப்பட்டது',
+    brassThali: 'பித்தளை தாலி',
+    steelThali: 'ஸ்டீல் தாலி',
+    bananaLeaf: 'வாழை இலை',
+    emptyThaliHint: 'உங்கள் தாலியில் பரிமாற எந்த உணவிலும் + தட்டவும்',
+    moreOnKot: 'KOT-இல் +{count} மேலும்',
+  },
+  te: {
+    addedCount: '{count} జోడించబడ్డాయి',
+    brassThali: 'ఇత్తడి థాలీ',
+    steelThali: 'స్టీల్ థాలీ',
+    bananaLeaf: 'అరటి ఆకు',
+    emptyThaliHint: 'మీ థాలీని వడ్డించడానికి ఏదైనా వంటకంపై + నొక్కండి',
+    moreOnKot: 'KOT లో +{count} మరిన్ని',
+  },
+  ml: {
+    addedCount: '{count} ചേർത്തു',
+    brassThali: 'പിച്ചള താലി',
+    steelThali: 'സ്റ്റീൽ താലി',
+    bananaLeaf: 'വാഴയില',
+    emptyThaliHint: 'നിങ്ങളുടെ താലി വിളമ്പാൻ ഏതെങ്കിലും വിഭവത്തിൽ + ടാപ്പ് ചെയ്യുക',
+    moreOnKot: 'KOT-ൽ +{count} കൂടുതൽ',
+  },
+  mr: {
+    addedCount: '{count} जोडले',
+    brassThali: 'पितळी थाळी',
+    steelThali: 'स्टील थाळी',
+    bananaLeaf: 'केळीचे पान',
+    emptyThaliHint: 'तुमची थाळी वाढण्यासाठी कोणत्याही पदार्थावर + दाबा',
+    moreOnKot: 'KOT वर +{count} अधिक',
+  },
+};
+
+Object.keys(THALI_UI_UPDATES).forEach((code) => {
+  if (TRANSLATIONS[code]) {
+    Object.assign(TRANSLATIONS[code], THALI_UI_UPDATES[code]);
+  }
+});

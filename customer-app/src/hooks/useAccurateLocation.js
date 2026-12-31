@@ -145,7 +145,7 @@ export function useAccurateLocation() {
           setErrorCode(mapped);
           reject({ code: err?.code || 3, mapped, message: err?.message || 'GPS error' });
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
       );
     });
   }, [stopWatching]);

@@ -1,7 +1,7 @@
 // Mock restaurant coordinates (Tikka Tikka Flagship, Indiranagar, Bengaluru)
 export const RESTAURANT_COORDS = {
-  lat: 13.927189,
-  lng: 75.580430,
+  lat: 13.926911,
+  lng: 75.580395,
   name: 'Tikka House — SmartDine Flagship',
 };
 

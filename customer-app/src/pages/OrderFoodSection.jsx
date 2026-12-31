@@ -122,7 +122,13 @@ export function OrderFoodSection({
         onOpenDetail={onOpenDetail}
       />
 
-      <SweetDrinkDeck onAddToKot={onAddDish} />
+      <SweetDrinkDeck
+        draftItems={draftItems}
+        currentUser={currentUser}
+        onAddToKot={onAddDish}
+        onRemoveFromKot={onRemoveDish}
+        onOpenDetail={onOpenDetail}
+      />
     </div>
   );
 }

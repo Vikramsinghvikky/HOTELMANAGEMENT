@@ -73,7 +73,13 @@ function CustomerTableExperience({ overrideTableNo, overrideQrId }) {
               (b) => b.name.toLowerCase() === localDish.name.toLowerCase()
             );
             return match
-              ? { ...localDish, backendId: match.id, in_stock: match.in_stock, station: match.station }
+              ? {
+                  ...localDish,
+                  backendId: match.id,
+                  in_stock: match.in_stock,
+                  station: match.station,
+                  price: match.price ?? localDish.price,
+                }
               : localDish;
           })
         );
@@ -89,11 +95,25 @@ function CustomerTableExperience({ overrideTableNo, overrideQrId }) {
             d.backendId === msg.item_id ? { ...d, in_stock: msg.in_stock } : d
           )
         );
-      } else if (msg.event === 'KITCHEN_STATUS_UPDATED') {
+      } else if (
+        msg.event === 'BATCH_STATUS_UPDATED' ||
+        msg.type === 'BATCH_STATUS_UPDATED' ||
+        msg.event === 'KITCHEN_STATUS_UPDATED'
+      ) {
+        const nextStatus = String(msg.status || '').toUpperCase();
         setSentBatches((prev) =>
           prev.map((b) =>
-            b.backendBatchId === msg.batch_id
-              ? { ...b, status: msg.status, graceSeconds: msg.status === 'PREPARING' ? 0 : b.graceSeconds }
+            Number(b.backendBatchId) === Number(msg.batch_id)
+              ? {
+                  ...b,
+                  status: nextStatus,
+                  approval_status: msg.approval_status || b.approval_status,
+                  assigned_waiter_name: msg.assigned_waiter_name || b.assigned_waiter_name,
+                  rejection_reason: msg.rejection_reason || b.rejection_reason,
+                  graceSeconds: ['PREPARING', 'READY', 'SERVED', 'REJECTED'].includes(nextStatus)
+                    ? 0
+                    : b.graceSeconds,
+                }
               : b
           )
         );
@@ -104,6 +124,36 @@ function CustomerTableExperience({ overrideTableNo, overrideQrId }) {
     });
     return disconnect;
   }, [tableNumber]);
+
+  // 5-second polling fallback while any active batch is not yet SERVED / CANCELLED / REJECTED
+  useEffect(() => {
+    const hasPending = sentBatches.some(
+      (b) => !['SERVED', 'CANCELLED', 'REJECTED'].includes(String(b.status || '').toUpperCase())
+    );
+    if (!hasPending) return;
+    const id = setInterval(() => {
+      api
+        .getActiveOrders()
+        .then((orders) => {
+          if (!Array.isArray(orders)) return;
+          setSentBatches((prev) =>
+            prev.map((b) => {
+              const match = orders.find((o) => Number(o.batch_id) === Number(b.backendBatchId));
+              if (!match) return b;
+              const nextStatus = String(match.status || '').toUpperCase();
+              return {
+                ...b,
+                status: nextStatus,
+                approval_status: match.approval_status || b.approval_status,
+                assigned_waiter_name: match.assigned_waiter_name || b.assigned_waiter_name,
+              };
+            })
+          );
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => clearInterval(id);
+  }, [sentBatches]);
 
   useEffect(() => {
     const hasActiveGrace = sentBatches.some((b) => b.graceSeconds > 0);
@@ -154,6 +204,7 @@ function CustomerTableExperience({ overrideTableNo, overrideQrId }) {
 
     let backendBatchId = null;
     let predictedWaitMins = 12;
+    let assignedWaiterName = null;
     try {
       const res = await api.createOrderBatch({
         table_no: tableNumber,
@@ -163,12 +214,13 @@ function CustomerTableExperience({ overrideTableNo, overrideQrId }) {
           name: i.name,
           qty: i.qty,
           member_name: i.member,
-          price: 0,
+          price: Number(i.price || 0),
           station: i.station || 'MAIN_KITCHEN',
         })),
       });
       backendBatchId = res.batch_id;
       if (res.predicted_wait_mins) predictedWaitMins = res.predicted_wait_mins;
+      if (res.assigned_waiter_name) assignedWaiterName = res.assigned_waiter_name;
     } catch {
       // offline fallback
     }
@@ -180,7 +232,9 @@ function CustomerTableExperience({ overrideTableNo, overrideQrId }) {
         backendBatchId,
         items: draftItems,
         graceSeconds: 60,
-        status: 'In Grace Window',
+        status: 'PENDING_WAITER_APPROVAL',
+        approval_status: 'PENDING_WAITER_APPROVAL',
+        assigned_waiter_name: assignedWaiterName,
         predictedWaitMins,
       },
     ]);

@@ -92,6 +92,97 @@ export function LocationGate({ tableNumber, qrId, onVerified }) {
     return () => clearInterval(id);
   }, [status]);
 
+  const verifyWithCoords = async (gps) => {
+    setDebugStep('CALLING_API');
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await api.verifyTable(
+        tableNumber,
+        {
+          lat: gps.lat,
+          lng: gps.lng,
+          accuracy: gps.accuracy,
+          samples: gps.samples,
+          client_timezone: gps.client_timezone || 'Asia/Kolkata',
+          guest_name: guestName.trim() || 'Guest',
+          qr_id: qrId || undefined,
+        },
+        { signal: controller.signal }
+      );
+      if (res?.active_session_token) {
+        setDebugStep('API_200');
+        sessionStorage.setItem(`table_${tableNumber}_token`, res.active_session_token);
+        if (qrId) sessionStorage.setItem(`active_qr_id`, qrId);
+        setDistance(res.distance_meters);
+        setStatus('VERIFIED');
+        setTimeout(() => {
+          onVerified(guestName.trim() || 'Guest');
+        }, 650);
+      } else {
+        setDebugStep('API_ERROR: missing token');
+        setStatus('OUTSIDE');
+        setError('Verification did not return a session token. Please retry.');
+      }
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+
+  const handleVerifyError = (err) => {
+    if (err?.name === 'AbortError') {
+      setDebugStep('API_TIMEOUT');
+      setStatus('WEAK_GPS');
+      setError('Server verification timed out. Please check your connection and retry.');
+      return;
+    }
+    if (err && typeof err.code === 'number') {
+      setDebugStep(`GPS_${err.mapped || 'ERROR'}`);
+      if (err.mapped === 'UNAVAILABLE' || err.mapped === 'TIMEOUT') {
+        setStatus('WEAK_GPS');
+        setError(
+          err.mapped === 'UNAVAILABLE'
+            ? 'Device GPS / Location Services appear off. Turn on High Accuracy GPS and retry.'
+            : 'GPS timed out indoors. Step closer to a window or entrance and retry.'
+        );
+      } else {
+        setStatus('DENIED');
+      }
+      return;
+    }
+    const errDetail = err?.detail || err;
+    const errCode = errDetail?.error_code || 'OUTSIDE';
+    const errMsg = errDetail?.detail || err?.message || 'Outside restaurant radius';
+    setDebugStep(
+      err?.status === 403
+        ? `API_403 (${errCode}) — ${errMsg}`
+        : `API_ERROR (${err?.status || 'ERR'}): ${errMsg}`
+    );
+    if (
+      errCode === 'VPN_DETECTED' ||
+      errCode === 'GPS_SPOOF_SUSPECTED' ||
+      errDetail?.allow_pin_fallback === false
+    ) {
+      setStatus('VPN_BLOCKED');
+      setError(errMsg);
+    } else if (errCode === 'WEAK_GPS') {
+      setStatus('WEAK_GPS');
+      if (errDetail?.distance_meters != null) setDistance(errDetail.distance_meters);
+      const acc = errDetail?.accuracy_meters;
+      if (acc != null && acc >= 1000) {
+        setError(
+          `Coarse IP / Approximate Location detected (±${Math.round(acc)}m). Enable Precise Location on your phone or disable VPN and retry.`
+        );
+      } else {
+        setError(errMsg);
+      }
+    } else {
+      setStatus('OUTSIDE');
+      if (errDetail?.distance_meters != null) setDistance(errDetail.distance_meters);
+      setError(errMsg || t('outsideArea'));
+    }
+  };
+
   const attemptGpsVerify = () => {
     // Synchronously call requestLocation() first to preserve browser user-gesture context
     const gpsPromise = requestLocation();
@@ -99,84 +190,25 @@ export function LocationGate({ tableNumber, qrId, onVerified }) {
     setDebugStep('WATCHING_GPS');
     setError('');
 
-    gpsPromise
-      .then(async (gps) => {
-        setDebugStep('CALLING_API');
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
-        try {
-          const res = await api.verifyTable(
-            tableNumber,
-            {
-              lat: gps.lat,
-              lng: gps.lng,
-              accuracy: gps.accuracy,
-              samples: gps.samples,
-              client_timezone: gps.client_timezone,
-              guest_name: guestName.trim() || 'Guest',
-              qr_id: qrId || undefined,
-            },
-            { signal: controller.signal }
-          );
-          if (res?.active_session_token) {
-            setDebugStep('API_200');
-            sessionStorage.setItem(`table_${tableNumber}_token`, res.active_session_token);
-            if (qrId) sessionStorage.setItem(`active_qr_id`, qrId);
-            setDistance(res.distance_meters);
-            setStatus('VERIFIED');
-            setTimeout(() => {
-              onVerified(guestName.trim() || 'Guest');
-            }, 650);
-          } else {
-            setDebugStep('API_ERROR: missing token');
-            setStatus('OUTSIDE');
-            setError('Verification did not return a session token. Please retry.');
-          }
-        } finally {
-          clearTimeout(timeoutId);
-        }
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') {
-          setDebugStep('API_TIMEOUT');
-          setStatus('WEAK_GPS');
-          setError('Server verification timed out. Please check your connection and retry.');
-          return;
-        }
-        if (err && typeof err.code === 'number') {
-          setDebugStep(`GPS_${err.mapped || 'ERROR'}`);
-          if (err.mapped === 'UNAVAILABLE' || err.mapped === 'TIMEOUT') {
-            setStatus('WEAK_GPS');
-            setError(
-              err.mapped === 'UNAVAILABLE'
-                ? 'Device GPS / Location Services appear off. Turn on High Accuracy GPS and retry.'
-                : 'GPS timed out indoors. Step closer to a window or entrance and retry.'
-            );
-          } else {
-            setStatus('DENIED');
-          }
-          return;
-        }
-        const errDetail = err?.detail || err;
-        const errCode = errDetail?.error_code || '';
-        setDebugStep(err?.status === 403 ? 'API_403' : `API_ERROR: ${err?.message || 'unknown'}`);
-        if (
-          errCode === 'VPN_DETECTED' ||
-          errCode === 'GPS_SPOOF_SUSPECTED' ||
-          errDetail?.allow_pin_fallback === false
-        ) {
-          setStatus('VPN_BLOCKED');
-          setError(errDetail?.detail || err.message || 'VPN or fake location detected.');
-        } else if (errCode === 'WEAK_GPS') {
-          setStatus('WEAK_GPS');
-          if (errDetail?.distance_meters != null) setDistance(errDetail.distance_meters);
-          setError(errDetail?.detail || err.message || 'GPS signal is too weak.');
-        } else {
-          setStatus('OUTSIDE');
-          if (errDetail?.distance_meters != null) setDistance(errDetail.distance_meters);
-          setError(errDetail?.detail || err.message || t('outsideArea'));
-        }
-      });
+    gpsPromise.then(verifyWithCoords).catch(handleVerifyError);
+  };
+
+  const runDevSimulate = (isInside) => {
+    const baseLat = isInside ? hotelPin.lat : hotelPin.lat + 0.018;
+    const baseLng = hotelPin.lng;
+    const now = Date.now();
+    setStatus('CHECKING');
+    setError('');
+    verifyWithCoords({
+      lat: baseLat,
+      lng: baseLng,
+      accuracy: 18,
+      samples: [
+        { lat: baseLat, lng: baseLng, accuracy: 18, timestamp: now - 1200 },
+        { lat: baseLat + 0.00001, lng: baseLng + 0.00001, accuracy: 16, timestamp: now },
+      ],
+      client_timezone: 'Asia/Kolkata',
+    }).catch(handleVerifyError);
   };
 
   const handlePinSubmit = async (e) => {
@@ -516,6 +548,30 @@ export function LocationGate({ tableNumber, qrId, onVerified }) {
                 ? `${Math.round(haversineMeters(bestSample.lat, bestSample.lng, hotelPin.lat, hotelPin.lng))}m`
                 : '—'}
             </div>
+
+            {import.meta.env.DEV && (
+              <div className="mt-2 pt-2 border-t border-dashed border-[#D4A843]/40 flex flex-col gap-1.5">
+                <span className="text-[10px] text-[#F1B434] font-bold uppercase tracking-wider">
+                  LOCAL DEV ONLY
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => runDevSimulate(true)}
+                    className="px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-300 text-[10px] font-bold cursor-pointer"
+                  >
+                    Dev: Test Inside Hotel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runDevSimulate(false)}
+                    className="px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-[10px] font-bold cursor-pointer"
+                  >
+                    Dev: Test Outside (2 km)
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

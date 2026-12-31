@@ -86,8 +86,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  approveWaiterBatch: (batchId) =>
-    request(`/api/waiter/batch/${batchId}/approve`, { method: 'POST' }),
+  getWaiterPendingApprovals: (scope = 'all') =>
+    request(`/api/waiter/pending-approvals?scope=${encodeURIComponent(scope)}`),
+
+  approveWaiterBatch: (batchId, reassignToMe = false) =>
+    request(`/api/waiter/batch/${batchId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ reassign_to_me: reassignToMe }),
+    }),
 
   rejectWaiterBatch: (batchId, reason) =>
     request(`/api/waiter/batch/${batchId}/reject`, {

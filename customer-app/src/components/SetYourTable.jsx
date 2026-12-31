@@ -4,8 +4,48 @@ import { Plus, Minus, Clock, Lock, BellRing, CheckCircle2, Send, Info } from 'lu
 import { FOOD_CATEGORIES, CATEGORY_DOCK } from '../data/tikkaData';
 import { WokImg } from './WokImg';
 import { TickerRibbon } from './TickerRibbon';
+import { RealisticThali } from './RealisticThali';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useDiet, isSharedRefreshment } from '../context/DietContext';
+import { formatINR, getDishPrice } from '../utils/formatINR';
+
+function getBatchDisplayStage(batch) {
+  if (!batch) return { stageIdx: -1, label: '', isWaiterPending: false, isChefQueued: false };
+  const approval = String(batch.approval_status || '').toUpperCase();
+  const status = String(batch.status || '').toUpperCase();
+
+  if (approval === 'REJECTED' || status === 'REJECTED') {
+    return { stageIdx: -1, label: 'Rejected', isRejected: true };
+  }
+  if (approval === 'CANCELLED' || status === 'CANCELLED') {
+    return { stageIdx: -1, label: 'Cancelled', isCancelled: true };
+  }
+  if (approval !== 'APPROVED') {
+    return {
+      stageIdx: 1,
+      label: 'Waiting for Waiter Approval',
+      isWaiterPending: true,
+      subNote: 'Starts after waiter approves',
+    };
+  }
+  if (status === 'NEW' || status === 'APPROVED' || status === 'GRACE' || status === 'IN GRACE WINDOW') {
+    return {
+      stageIdx: 2,
+      label: 'Sent to Kitchen · Waiting for Chef to Start',
+      isChefQueued: true,
+    };
+  }
+  if (status === 'PREPARING' || status === 'COOKING') {
+    return { stageIdx: 2, label: 'Chef is Preparing', isChefPreparing: true };
+  }
+  if (status === 'READY' || status === 'READY_TO_SERVE') {
+    return { stageIdx: 3, label: 'Ready — Being Brought to Your Table', isReady: true };
+  }
+  if (status === 'SERVED' || status === 'COMPLETED' || status === 'DELIVERED') {
+    return { stageIdx: 4, label: 'Served ✓', isServed: true };
+  }
+  return { stageIdx: 1, label: 'Waiting for Waiter Approval', isWaiterPending: true };
+}
 
 function formatCountdown(sec) {
   const m = String(Math.floor(sec / 60)).padStart(2, '0');
@@ -59,21 +99,12 @@ export function SetYourTable({
   const activeGraceBatch = [...sentBatches].reverse().find((b) => b.graceSeconds > 0);
   const latestBatch = sentBatches[sentBatches.length - 1];
 
-  const stageMap = {
-    PENDING_WAITER_APPROVAL: 1,
-    APPROVED: 1,
-    NEW: 1,
-    'In Grace Window': 1,
-    GRACE: 1,
-    Preparing: 2,
-    PREPARING: 2,
-    Ready: 3,
-    READY: 3,
-    Served: 4,
-    SERVED: 4,
-  };
-  const activeStageIdx = latestBatch ? stageMap[latestBatch.status] ?? 0 : -1;
+  const batchStage = getBatchDisplayStage(latestBatch);
+  const activeStageIdx = batchStage.stageIdx;
   const stages = ['Order Sent', 'Waiter Approval', 'Chef Preparing', 'Ready', 'Served'];
+  const subtotalAmount = allItems.reduce((sum, item) => sum + getDishPrice(item) * item.qty, 0);
+  const gstAmount = Math.round(subtotalAmount * 0.05);
+  const estimatedTotal = subtotalAmount + gstAmount;
 
   const getBowlPosition = (idx, total) => {
     if (total === 1) return { left: '50%', top: '50%' };
@@ -104,52 +135,13 @@ export function SetYourTable({
 
         {/* 3-Column Desktop Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* 1. Left: Circular Walnut-Rimmed Stone Platter (No Glass) */}
+          {/* 1. Left: Realistic Top-Down Indian Plate / Thali (Zero Water Glass) */}
           <div className="lg:col-span-4 flex flex-col items-center">
-            <div className="relative w-[290px] h-[290px] sm:w-[340px] sm:h-[340px] rounded-full bg-[#D9D0C7] border-[14px] border-[#5E3824] shadow-[inset_0_12px_28px_rgba(0,0,0,0.22),0_20px_40px_rgba(0,0,0,0.18)] flex items-center justify-center">
-              {platterFoodItems.length === 0 && (
-                <p className="text-xs font-semibold uppercase tracking-widest text-[#5E3824]/60 text-center px-8">
-                  Tap + on any dish to set your table
-                </p>
-              )}
-
-              <AnimatePresence>
-                {platterFoodItems.map((item, idx) => {
-                  const pos = getBowlPosition(idx, platterFoodItems.length);
-                  return (
-                    <motion.div
-                      key={`${item.id}-${idx}`}
-                      initial={{ scale: 0.4, opacity: 0, y: -30 }}
-                      animate={{ scale: 1, opacity: 1, y: 0 }}
-                      exit={{ scale: 0.4, opacity: 0 }}
-                      transition={{ type: 'spring', stiffness: 260, damping: 20 }}
-                      style={{ left: pos.left, top: pos.top }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden border-4 border-white shadow-xl"
-                    >
-                      <WokImg src={item.image} alt={item.name} className="w-full h-full" />
-                    </motion.div>
-                  );
-                })}
-              </AnimatePresence>
-            </div>
-
-            {refreshmentItems.length > 0 && (
-              <div className="mt-4 w-full max-w-xs rounded-xl bg-white border border-stone-200 px-3 py-2 shadow-xs">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#981122] block mb-1">
-                  Drinks, Ice Cream &amp; Sweets Added
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {refreshmentItems.map((item, idx) => (
-                    <span
-                      key={`ref-pill-${item.id}-${idx}`}
-                      className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-semibold text-[#3B2012]"
-                    >
-                      {item.name} ×{item.qty}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
+            <RealisticThali
+              foodItems={platterFoodItems}
+              refreshmentItems={refreshmentItems}
+              onOpenDetail={onOpenDetail}
+            />
           </div>
 
           {/* 2. Center: Diet + Category Filter Bar & 2D Matrix Grid (Zero Prices) */}
@@ -260,7 +252,11 @@ export function SetYourTable({
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#981122] tabular-nums">
+                          {formatINR(getDishPrice(dish))}
+                        </span>
+                        <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                         {qty > 0 ? (
                           <div className="flex items-center gap-1.5 bg-stone-100 rounded-full px-1.5 py-0.5 border border-stone-200">
                             <button
@@ -291,6 +287,7 @@ export function SetYourTable({
                             Add
                           </button>
                         )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -327,22 +324,35 @@ export function SetYourTable({
                     <>
                       <div className="grid grid-cols-5 gap-1">
                         {stages.map((st, idx) => {
-                          const isWaiterPulse =
-                            idx === 1 && latestBatch?.status === 'PENDING_WAITER_APPROVAL';
+                          const isWaiterPulse = idx === 1 && batchStage.isWaiterPending;
+                          const isChefQueued = idx === 2 && batchStage.isChefQueued;
+                          const isChefPulse = idx === 2 && batchStage.isChefPreparing;
+                          const isCompleted =
+                            batchStage.isServed ||
+                            (idx < activeStageIdx) ||
+                            (idx === 1 && !batchStage.isWaiterPending && activeStageIdx >= 2) ||
+                            (idx === 3 && batchStage.isReady);
+
                           return (
                             <div key={st} className="flex flex-col items-center gap-1">
                               <div
                                 className={`w-full h-1.5 rounded-full ${
                                   isWaiterPulse
                                     ? 'bg-[#F1B434] animate-pulse'
-                                    : idx <= activeStageIdx
+                                    : isChefPulse
+                                    ? 'bg-[#981122] animate-pulse'
+                                    : isChefQueued
+                                    ? 'bg-amber-300'
+                                    : isCompleted
                                     ? 'bg-emerald-600'
                                     : 'bg-stone-200'
                                 }`}
                               />
                               <span
                                 className={`text-[9px] text-center font-semibold leading-tight ${
-                                  idx <= activeStageIdx ? 'text-stone-900' : 'text-stone-400'
+                                  isCompleted || isWaiterPulse || isChefPulse || isChefQueued
+                                    ? 'text-stone-900'
+                                    : 'text-stone-400'
                                 }`}
                               >
                                 {st}
@@ -351,6 +361,42 @@ export function SetYourTable({
                           );
                         })}
                       </div>
+                      {batchStage.isWaiterPending && (
+                        <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                          Waiting for Waiter Approval • Starts after waiter approves
+                        </p>
+                      )}
+                      {batchStage.isChefQueued && (
+                        <p className="text-[11px] font-semibold text-stone-700 bg-stone-100 border border-stone-200 rounded-lg px-2 py-1">
+                          Approved by {latestBatch?.assigned_waiter_name || 'Waiter'} ✓ • Waiting for Chef to Start
+                        </p>
+                      )}
+                      {batchStage.isChefPreparing && (
+                        <p className="text-[11px] font-bold text-[#981122] bg-red-50 border border-red-200 rounded-lg px-2 py-1">
+                          Chef is Preparing
+                        </p>
+                      )}
+                      {batchStage.isReady ? (
+                        <p className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1">
+                          Ready — Being Brought to Your Table
+                        </p>
+                      ) : batchStage.isServed ? (
+                        <p className="text-[11px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 rounded-lg px-2 py-1">
+                          Served ✓
+                        </p>
+                      ) : null}
+                      {sentBatches.length > 1 && (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {sentBatches.map((b, i) => (
+                            <span
+                              key={`batch-pill-${b.id || i}`}
+                              className="px-2 py-0.5 rounded-full bg-white border border-stone-200 text-[10px] font-semibold text-stone-700"
+                            >
+                              Batch #{i + 1}: {String(b.status || '').replace(/_/g, ' ')}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {latestBatch?.assigned_waiter_name && (
                         <p className="text-[11px] text-stone-600">
                           Assigned Waiter:{' '}
@@ -382,8 +428,8 @@ export function SetYourTable({
                       <span className="font-semibold text-stone-800 truncate pr-2">
                         {item.name} ({item.member})
                       </span>
-                      <span className="font-bold text-[#981122] shrink-0">
-                        ×{item.qty}
+                      <span className="font-bold text-[#981122] shrink-0 tabular-nums">
+                        ×{item.qty} · {formatINR(getDishPrice(item) * item.qty)}
                       </span>
                     </div>
                   ))}
@@ -397,7 +443,9 @@ export function SetYourTable({
                         <span className="truncate pr-2">
                           {item.name} ({item.member})
                         </span>
-                        <span className="font-bold shrink-0">×{item.qty}</span>
+                        <span className="font-bold shrink-0 tabular-nums">
+                          ×{item.qty} · {formatINR(getDishPrice(item) * item.qty)}
+                        </span>
                       </div>
                     ))
                   )}

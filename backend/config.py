@@ -3,7 +3,7 @@ import os
 RESTAURANT_LAT = float(os.getenv("RESTAURANT_LAT", "13.926911"))
 RESTAURANT_LNG = float(os.getenv("RESTAURANT_LNG", "75.580395"))
 GEOFENCE_RADIUS_METERS = float(os.getenv("GEOFENCE_RADIUS_METERS", "75"))
-MAX_GPS_ACCURACY_METERS = float(os.getenv("MAX_GPS_ACCURACY_METERS", "200"))
+MAX_GPS_ACCURACY_METERS = float(os.getenv("MAX_GPS_ACCURACY_METERS", "150"))
 DEV_BYPASS_GPS = os.getenv("DEV_BYPASS_GPS", "False").lower() in ("1", "true", "yes")
 LOCAL_DEV_MODE = os.getenv("LOCAL_DEV_MODE", "True").lower() in ("1", "true", "yes")
 VPN_CHECK_API_URL = os.getenv("VPN_CHECK_API_URL", "").strip()

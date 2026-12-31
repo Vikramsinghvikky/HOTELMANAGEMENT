@@ -19,6 +19,9 @@ const STATUS_BADGES = {
 export function WaiterDashboard() {
   const [tables, setTables] = useState([]);
   const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [approvalScope, setApprovalScope] = useState('all'); // 'mine' | 'all'
+  const [approvingId, setApprovingId] = useState(null);
+  const [toastMsg, setToastMsg] = useState('');
   const [prankAlerts, setPrankAlerts] = useState([]);
   const [waiterCalls, setWaiterCalls] = useState([]);
   const [isOnShift, setIsOnShift] = useState(true);
@@ -30,14 +33,13 @@ export function WaiterDashboard() {
 
   const loadData = async () => {
     try {
-      const [tData, oData] = await Promise.all([
+      const [tData, oData, pData] = await Promise.all([
         api.getTables(),
         api.getActiveOrders(),
+        api.getWaiterPendingApprovals('all').catch(() => []),
       ]);
       setTables(tData);
-      setPendingApprovals(
-        oData.filter((o) => o.approval_status === 'PENDING_WAITER_APPROVAL' || o.status === 'PENDING_WAITER_APPROVAL')
-      );
+      setPendingApprovals(Array.isArray(pData) ? pData : []);
       setPrankAlerts(oData.filter((o) => o.is_flagged_prank));
     } catch {
       // ignore if backend offline
@@ -46,6 +48,7 @@ export function WaiterDashboard() {
 
   useEffect(() => {
     loadData();
+    const pollId = setInterval(loadData, 4000);
     const disconnect = connectWS('/ws/waiter', (msg) => {
       if ((msg.event === 'NEW_KOT_BATCH' || msg.event === 'WAITER_APPROVAL_REQUIRED') && msg.is_flagged_prank) {
         setPrankAlerts((prev) => [msg, ...prev]);
@@ -57,7 +60,10 @@ export function WaiterDashboard() {
       }
       loadData();
     });
-    return disconnect;
+    return () => {
+      clearInterval(pollId);
+      disconnect();
+    };
   }, []);
 
   const handleToggleShift = async () => {
@@ -66,16 +72,36 @@ export function WaiterDashboard() {
     await api.toggleWaiterShift(next).catch(() => {});
   };
 
-  const handleApproveBatch = async (batchId) => {
-    await api.approveWaiterBatch(batchId);
-    loadData();
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3000);
+  };
+
+  const handleApproveBatch = async (batchId, reassignToMe = false) => {
+    setApprovingId(batchId);
+    try {
+      await api.approveWaiterBatch(batchId, reassignToMe);
+      setPendingApprovals((prev) => prev.filter((b) => b.batch_id !== batchId));
+      showToast('Approved & sent to Kitchen ✓');
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Failed to approve order');
+    } finally {
+      setApprovingId(null);
+    }
   };
 
   const handleRejectBatch = async () => {
     if (!rejectTarget) return;
-    await api.rejectWaiterBatch(rejectTarget, rejectReason);
-    setRejectTarget(null);
-    loadData();
+    try {
+      await api.rejectWaiterBatch(rejectTarget, rejectReason);
+      setPendingApprovals((prev) => prev.filter((b) => b.batch_id !== rejectTarget));
+      setRejectTarget(null);
+      showToast('Order rejected');
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Failed to reject order');
+    }
   };
 
   const handleResetTable = async (tableNo) => {
@@ -127,58 +153,102 @@ export function WaiterDashboard() {
         </div>
       </div>
 
-      {/* Pending Waiter Approval Queue */}
-      {pendingApprovals.length > 0 && (
-        <div className="rounded-2xl bg-amber-500/10 border border-amber-400/50 p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">
-              <Clock className="w-4 h-4 animate-pulse" />
-              Pending Waiter Approval ({pendingApprovals.length})
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {pendingApprovals.map((b) => (
-              <div key={b.batch_id} className="rounded-xl bg-[#13171D] border border-white/10 p-3 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-white">Table #{b.table_no}</span>
-                  <span className="text-[11px] text-amber-300">
-                    Assigned: {b.assigned_waiter_name || 'Floor Captain'}
-                  </span>
-                </div>
-                <div className="text-xs text-slate-300 flex flex-wrap gap-1.5">
-                  {(b.items || []).map((it, idx) => (
-                    <span key={idx} className="px-2 py-0.5 rounded bg-white/10">
-                      {it.name} ×{it.qty}
-                    </span>
-                  ))}
-                </div>
-                {b.is_flagged_prank && (
-                  <p className="text-[11px] font-bold text-red-400">
-                    ⚠ AIML Alert: Verify Manually Before Approving
-                  </p>
-                )}
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleApproveBatch(b.batch_id)}
-                    className="flex-1 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Approve &amp; Send to Chef
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRejectTarget(b.batch_id)}
-                    className="px-3 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-bold cursor-pointer"
-                  >
-                    Reject
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+      {toastMsg && (
+        <div className="rounded-xl bg-emerald-500/20 border border-emerald-400 px-4 py-2.5 text-xs font-bold text-emerald-200">
+          {toastMsg}
         </div>
       )}
+
+      {/* Pending Customer Orders Panel (Always visible) */}
+      <div className="rounded-2xl bg-amber-500/10 border border-amber-400/50 p-4 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[13px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">
+            <Clock className="w-4 h-4 animate-pulse" />
+            Pending Customer Orders ({pendingApprovals.length})
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setApprovalScope('mine')}
+              className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                approvalScope === 'mine' ? 'bg-amber-400 text-black' : 'bg-white/10 text-slate-300'
+              }`}
+            >
+              Assigned to Me ({pendingApprovals.filter((b) => b.is_assigned_to_me).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setApprovalScope('all')}
+              className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                approvalScope === 'all' ? 'bg-amber-400 text-black' : 'bg-white/10 text-slate-300'
+              }`}
+            >
+              All Pending ({pendingApprovals.length})
+            </button>
+          </div>
+        </div>
+
+        {pendingApprovals.filter((b) => approvalScope === 'all' || b.is_assigned_to_me).length === 0 ? (
+          <p className="text-xs text-slate-400 py-2">
+            All customer orders reviewed — no pending approvals.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pendingApprovals
+              .filter((b) => approvalScope === 'all' || b.is_assigned_to_me)
+              .map((b) => (
+                <div key={b.batch_id} className="rounded-xl bg-[#13171D] border border-white/10 p-3.5 flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-amber-400 text-black text-xs font-bold">
+                        TABLE #{b.table_no}
+                      </span>
+                      <span className="text-xs text-slate-400">Batch #{b.batch_id} • {b.guest_name}</span>
+                    </div>
+                    <span className={`text-[11px] font-semibold ${b.is_assigned_to_me ? 'text-amber-300' : 'text-slate-400'}`}>
+                      {b.is_assigned_to_me ? 'Assigned to You' : `Assigned to ${b.assigned_waiter_name}`}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-200 flex flex-col gap-1 border-y border-white/10 py-2">
+                    {(b.items || []).map((it, idx) => (
+                      <div key={idx} className="flex justify-between">
+                        <span>{it.qty} × {it.name}</span>
+                        <span className="text-amber-300 font-semibold">₹{Math.round(it.line_total || 0)}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between font-bold text-white pt-1 border-t border-white/10">
+                      <span>Order Total</span>
+                      <span>₹{Math.round(b.batch_total || 0)}</span>
+                    </div>
+                  </div>
+                  {b.is_flagged_prank && (
+                    <p className="text-[11px] font-bold text-red-400">
+                      ⚠ Verify with guest before approving
+                    </p>
+                  )}
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={approvingId === b.batch_id}
+                      onClick={() => handleApproveBatch(b.batch_id, !b.is_assigned_to_me)}
+                      className="flex-1 min-h-[44px] rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      {b.is_assigned_to_me ? '✓ Approve & Send to Chef' : 'Take Over & Approve'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRejectTarget(b.batch_id)}
+                      className="min-h-[44px] px-4 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-bold cursor-pointer"
+                    >
+                      ✕ Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+      </div>
 
       {rejectTarget && (
         <div className="rounded-xl bg-[#13171D] border border-red-500/40 p-4 flex flex-wrap items-center justify-between gap-3">

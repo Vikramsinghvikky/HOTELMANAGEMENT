@@ -26,7 +26,14 @@ def create_access_token(data: dict) -> str:
     return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
 
-def require_role(allowed_roles: List[str]):
+def require_role(*roles):
+    allowed_roles = set()
+    for r in roles:
+        if isinstance(r, (list, tuple, set)):
+            allowed_roles.update(r)
+        elif r is not None:
+            allowed_roles.add(r)
+
     def role_checker(
         credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     ):
