@@ -68,37 +68,37 @@
     inset 0 -4px 8px rgba(0, 0, 0, 0.35);
 }
 
-/* Multi-Stop Conic Thali Metallic Rim */
+/* Royal Pital (Brass) Thali Metallic Rim */
 .thali-rim {
   background: conic-gradient(
     from 200deg,
-    #8d959e,
-    #f6f8fa,
-    #aeb7c0,
-    #ffffff,
-    #7f8892,
-    #e5eaee,
-    #9ca5ae,
-    #f7f9fb,
-    #8d959e
+    #8b6508,
+    #f3e5ab,
+    #b8860b,
+    #fff8dc,
+    #8b6508,
+    #d4af37,
+    #c5a059,
+    #f3e5ab,
+    #8b6508
   );
   box-shadow:
-    inset 0 3px 6px rgba(255, 255, 255, 0.95),
-    inset 0 -5px 10px rgba(0, 0, 0, 0.38);
+    inset 0 3px 8px rgba(255, 248, 220, 0.85),
+    inset 0 -6px 14px rgba(45, 28, 5, 0.65);
 }
 
 .thali-well {
   background: radial-gradient(
     circle at 35% 30%,
-    #fafbfc 0%,
-    #d6dde3 48%,
-    #b2bbc4 80%,
-    #8f98a2 100%
+    #f7ecc4 0%,
+    #d4af37 45%,
+    #b8860b 80%,
+    #7a5605 100%
   );
   box-shadow:
-    inset 0 6px 14px rgba(0, 0, 0, 0.34),
-    inset 0 -2px 4px rgba(255, 255, 255, 0.9),
-    0 1px 2px rgba(255, 255, 255, 0.8);
+    inset 0 6px 14px rgba(45, 28, 5, 0.55),
+    inset 0 -2px 4px rgba(255, 248, 220, 0.7),
+    0 1px 2px rgba(255, 248, 220, 0.5);
 }
 
 /* Upward-Printing Receipt Serrated Top Edge */

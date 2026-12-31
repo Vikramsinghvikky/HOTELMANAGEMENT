@@ -1,39 +1,173 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  useParams,
+  useNavigate,
+  useLocation,
+} from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Users, Receipt, ChevronUp, ChevronDown, Volume2, VolumeX } from 'lucide-react';
-import { INITIAL_MENU, CATEGORIES, CATEGORY_STEP_LABELS } from './data/menu';
-import { PopArtCorners } from './components/PopArtCorners';
+import {
+  Users,
+  ClipboardList,
+  ChevronUp,
+  ChevronDown,
+  Volume2,
+  VolumeX,
+  Briefcase,
+} from 'lucide-react';
+import { INITIAL_MENU } from './data/menu';
 import { TablePass } from './components/TablePass';
-import { ThaliPlate } from './components/ThaliPlate';
+import { RoyalThali } from './components/RoyalThali';
 import { ChafingDishes } from './components/ChafingDishes';
-import { CashRegister } from './components/CashRegister';
-import { OrderTracker } from './components/OrderTracker';
+import { OrderSlip } from './components/OrderSlip';
 import { DemoControls } from './components/DemoControls';
 import { FoodPhoto } from './components/FoodPhoto';
+import { WaiterDashboard } from './pages/WaiterDashboard';
+import { KitchenDashboard } from './pages/KitchenDashboard';
+import { BillingDashboard } from './pages/BillingDashboard';
+import { api, connectWS } from './services/api';
 import {
   playMetallicClink,
   playRegisterChime,
   setSoundMuted,
 } from './utils/sounds';
 
-function getTableNumberFromPath() {
-  const match = window.location.pathname.match(/\/table\/(\d+)/i);
-  return match ? Number(match[1]) : 4;
+function StaffModeSwitcher() {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const modes = [
+    { label: 'Customer (Table #4)', path: '/table/4' },
+    { label: 'Waiter Floor', path: '/waiter' },
+    { label: 'Kitchen (KDS)', path: '/kitchen' },
+    { label: 'Billing Desk', path: '/billing' },
+  ];
+
+  return (
+    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.95 }}
+            className="rounded-2xl bg-[#14171C]/95 backdrop-blur-md border border-white/20 p-2 shadow-2xl flex flex-col gap-1 min-w-[180px]"
+          >
+            {modes.map((m) => (
+              <button
+                key={m.path}
+                type="button"
+                onClick={() => {
+                  navigate(m.path);
+                  setOpen(false);
+                }}
+                className={`px-3 py-2 rounded-xl text-left text-[12px] leading-[16px] font-medium transition cursor-pointer ${
+                  location.pathname === m.path
+                    ? 'bg-[#f5b82e] text-[#1f1a17] font-bold'
+                    : 'text-white/85 hover:bg-white/10'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="px-3 py-2 rounded-full bg-[#14171C]/90 backdrop-blur-md border border-white/25 text-[#f5b82e] text-[12px] leading-[16px] font-medium shadow-xl flex items-center gap-2 hover:bg-[#14171C] transition cursor-pointer"
+      >
+        <Briefcase className="w-4 h-4" />
+        Staff Mode
+      </button>
+    </div>
+  );
 }
 
-export function App() {
-  const tableNumber = getTableNumberFromPath();
-  const [verified, setVerified] = useState(false);
+function CustomerTableView() {
+  const { tableNo } = useParams();
+  const tableNumber = Number(tableNo) || 4;
+
+  const [verified, setVerified] = useState(
+    () => Boolean(sessionStorage.getItem(`smartdine_session_${tableNumber}`))
+  );
+  const [sessionEnded, setSessionEnded] = useState(false);
   const [currentUser, setCurrentUser] = useState('Vikram');
   const [menu, setMenu] = useState(INITIAL_MENU);
-  const [activeCategory, setActiveCategory] = useState(CATEGORIES[0]);
-  const [cartItems, setCartItems] = useState([]);
-  const [placingFinale, setPlacingFinale] = useState(false);
-  const [showOrderModal, setShowOrderModal] = useState(false);
-  const [graceSeconds, setGraceSeconds] = useState(60);
+  const [draftItems, setDraftItems] = useState([]);
+  const [sentBatches, setSentBatches] = useState([]);
+  const [billRequested, setBillRequested] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [flyingDish, setFlyingDish] = useState(null);
+  const [stageScale, setStageScale] = useState(1);
+
+  const menuStripRef = useRef(null);
+
+  useEffect(() => {
+    const updateScale = () => {
+      const scaleX = window.innerWidth / 1344;
+      const scaleY = window.innerHeight / 756;
+      setStageScale(Math.min(scaleX, scaleY));
+    };
+    updateScale();
+    window.addEventListener('resize', updateScale);
+    return () => window.removeEventListener('resize', updateScale);
+  }, []);
+
+  // Fetch live menu stock from backend
+  useEffect(() => {
+    api
+      .getMenu()
+      .then((backendMenu) => {
+        if (!Array.isArray(backendMenu) || backendMenu.length === 0) return;
+        setMenu((prev) =>
+          prev.map((localDish) => {
+            const match = backendMenu.find(
+              (b) => b.name.toLowerCase() === localDish.name.toLowerCase()
+            );
+            return match
+              ? { ...localDish, backendId: match.id, in_stock: match.in_stock, station: match.station }
+              : localDish;
+          })
+        );
+      })
+      .catch(() => {
+        // stay on local mock menu if backend offline
+      });
+  }, []);
+
+  // Connect WebSocket for live stock, kitchen status, and session reset
+  useEffect(() => {
+    if (!verified) return;
+    const disconnect = connectWS(`/ws/table/${tableNumber}`, (msg) => {
+      if (msg.event === 'STOCK_UPDATED') {
+        setMenu((prev) =>
+          prev.map((d) =>
+            d.backendId === msg.item_id ? { ...d, in_stock: msg.in_stock } : d
+          )
+        );
+      } else if (msg.event === 'KITCHEN_STATUS_UPDATED') {
+        setSentBatches((prev) =>
+          prev.map((b) =>
+            b.backendBatchId === msg.batch_id
+              ? { ...b, status: msg.status, graceSeconds: msg.status === 'PREPARING' ? 0 : b.graceSeconds }
+              : b
+          )
+        );
+      } else if (msg.event === 'SESSION_RESET') {
+        sessionStorage.removeItem(`smartdine_session_${tableNumber}`);
+        setSessionEnded(true);
+      }
+    });
+    return disconnect;
+  }, [verified, tableNumber]);
 
   const toggleMute = () => {
     const next = !muted;
@@ -42,12 +176,23 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!showOrderModal || graceSeconds <= 0) return;
+    const hasActiveGrace = sentBatches.some((b) => b.graceSeconds > 0);
+    if (!hasActiveGrace) return;
     const timer = setInterval(() => {
-      setGraceSeconds((s) => Math.max(0, s - 1));
+      setSentBatches((prev) =>
+        prev.map((b) =>
+          b.graceSeconds > 0
+            ? { ...b, graceSeconds: b.graceSeconds - 1 }
+            : { ...b, status: b.status === 'In Grace Window' ? 'Preparing' : b.status }
+        )
+      );
     }, 1000);
     return () => clearInterval(timer);
-  }, [showOrderModal, graceSeconds]);
+  }, [sentBatches]);
+
+  const scrollToMenuStrip = () => {
+    menuStripRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   const handleDishClickWithFly = (dish, rect) => {
     if (rect) {
@@ -68,7 +213,7 @@ export function App() {
 
   const addDishToCart = (dish, memberName = currentUser) => {
     playMetallicClink();
-    setCartItems((prev) => {
+    setDraftItems((prev) => {
       const idx = prev.findIndex(
         (i) => i.id === dish.id && i.member === memberName
       );
@@ -82,7 +227,7 @@ export function App() {
   };
 
   const handleUndo = () => {
-    setCartItems((prev) => {
+    setDraftItems((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
       if (last.qty > 1) {
@@ -93,18 +238,66 @@ export function App() {
   };
 
   const handleResetMine = () => {
-    setCartItems((prev) => prev.filter((i) => i.member !== currentUser));
+    setDraftItems((prev) => prev.filter((i) => i.member !== currentUser));
   };
 
-  const handlePlaceOrder = () => {
-    if (cartItems.length === 0) return;
+  const handleSendToKitchen = async () => {
+    if (draftItems.length === 0) return;
     playRegisterChime();
-    setMobileDrawerOpen(false);
-    setPlacingFinale(true);
-    setTimeout(() => {
-      setGraceSeconds(60);
-      setShowOrderModal(true);
-    }, 1050);
+
+    const sessionToken =
+      sessionStorage.getItem(`smartdine_session_${tableNumber}`) ||
+      `demo-session-${tableNumber}`;
+
+    let backendBatchId = null;
+    try {
+      const res = await api.createOrderBatch({
+        table_no: tableNumber,
+        session_token: sessionToken,
+        items: draftItems.map((i) => ({
+          item_id: i.backendId || 1,
+          name: i.name,
+          qty: i.qty,
+          member_name: i.member,
+          price: i.price,
+          station: i.station || 'MAIN_KITCHEN',
+        })),
+      });
+      backendBatchId = res.batch_id;
+    } catch {
+      // offline fallback
+    }
+
+    const newBatch = {
+      id: `batch-${Date.now()}`,
+      backendBatchId,
+      items: draftItems,
+      graceSeconds: 60,
+      status: 'In Grace Window',
+    };
+    setSentBatches((prev) => [...prev, newBatch]);
+    setDraftItems([]);
+  };
+
+  const handleCancelBatch = async (batchId) => {
+    const batch = sentBatches.find((b) => b.id === batchId);
+    if (!batch || batch.graceSeconds <= 0) return;
+    if (batch.backendBatchId) {
+      await api.cancelOrderBatch(batch.backendBatchId).catch(() => {});
+    }
+    setDraftItems((prev) => [...prev, ...batch.items]);
+    setSentBatches((prev) => prev.filter((b) => b.id !== batchId));
+  };
+
+  const handleRequestBill = async () => {
+    setBillRequested(true);
+    await api.requestBill(tableNumber).catch(() => {});
+  };
+
+  const handleSkipGraceAll = () => {
+    setSentBatches((prev) =>
+      prev.map((b) => ({ ...b, graceSeconds: 0, status: 'Preparing' }))
+    );
   };
 
   const handleTogglePaneerStock = () => {
@@ -123,157 +316,192 @@ export function App() {
   const paneerOutOfStock =
     menu.find((d) => d.id === 'paneer-tikka')?.in_stock === false;
 
-  const totalAmount = cartItems.reduce((s, i) => s + i.price * i.qty, 0);
+  const allThaliItems = [
+    ...sentBatches.flatMap((b) => b.items),
+    ...draftItems,
+  ];
+
   const members = Array.from(
-    new Set([currentUser, ...cartItems.map((i) => i.member)])
+    new Set([currentUser, 'Shreyas', 'Ananya', ...allThaliItems.map((i) => i.member)])
   );
 
+  const totalDishCount = allThaliItems.reduce((s, i) => s + i.qty, 0);
+
+  if (sessionEnded) {
+    return (
+      <div className="w-screen h-screen bg-[#5A3420] flex items-center justify-center p-6 text-center">
+        <div className="max-w-md rounded-2xl bg-[#FFF4DC] border-2 border-[#D4A843] p-8 shadow-2xl flex flex-col gap-4 text-[#3B2012]">
+          <h1
+            style={{ fontFamily: "'Cinzel', serif" }}
+            className="text-[28px] leading-[34px] font-bold text-[#7E1F1C]"
+          >
+            Thank you for dining at Tikka House!
+          </h1>
+          <p className="text-[14px] leading-[20px]">
+            Your table session has been closed. We hope you enjoyed the Royal Pital Thali experience.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSessionEnded(false);
+              setVerified(false);
+              setDraftItems([]);
+              setSentBatches([]);
+            }}
+            className="py-2 px-4 rounded-xl bg-[#7E1F1C] text-[#F6DC8B] text-[14px] leading-[20px] font-medium cursor-pointer"
+          >
+            Start New Session
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen popart-tabletop relative overflow-hidden flex flex-col justify-between">
-      {/* Subtle SVG Noise / Paper Grain Overlay */}
-      <div className="pointer-events-none fixed inset-0 noise-overlay z-0" />
-
-      {/* Ambient Glow Orbs behind Register and Bottom Buffet Bar */}
-      <div className="pointer-events-none fixed top-1/4 right-12 w-72 h-72 rounded-full bg-amber-300/20 blur-[80px] z-0" />
-      <div className="pointer-events-none fixed bottom-8 left-1/3 w-96 h-48 rounded-full bg-teal-200/20 blur-[80px] z-0" />
-
+    <div
+      className="w-screen h-screen overflow-hidden flex items-center justify-center relative"
+      style={{
+        backgroundColor: '#5A3420',
+        backgroundImage: `radial-gradient(circle at 18% 15%, rgba(255, 224, 170, 0.28) 0%, transparent 55%), repeating-linear-gradient(90deg, rgba(59, 32, 18, 0.18) 0px, rgba(59, 32, 18, 0.18) 2px, transparent 2px, transparent 18px), linear-gradient(135deg, #7A4A2B 0%, #5A3420 100%)`,
+        fontFamily: "'Poppins', sans-serif",
+      }}
+    >
       {/* Top-Right Sound Toggle */}
       <button
         type="button"
         onClick={toggleMute}
         title={muted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
-        className="fixed top-4 right-4 z-30 w-10 h-10 rounded-full bg-black/45 backdrop-blur-md border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] flex items-center justify-center text-white hover:bg-black/65 transition cursor-pointer"
+        className="fixed top-4 right-4 z-40 w-10 h-10 rounded-full bg-[#7E1F1C] border-2 border-[#D4A843] shadow-lg flex items-center justify-center text-[#F6DC8B] hover:brightness-110 transition cursor-pointer"
       >
         {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
       </button>
 
-      {/* Celebratory Spice / Confetti Bursts on Order Finale */}
-      <AnimatePresence>
-        {placingFinale && !showOrderModal && (
-          <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
-            {[...Array(10)].map((_, i) => {
-              const angle = (i / 10) * Math.PI * 2;
-              const colors = ['#f5b82e', '#d63826', '#ec4899', '#22c55e', '#fff8e7'];
-              return (
-                <motion.span
-                  key={i}
-                  initial={{ x: 0, y: 0, scale: 0, opacity: 1 }}
-                  animate={{
-                    x: Math.cos(angle) * 180,
-                    y: Math.sin(angle) * 180,
-                    scale: [0, 1.3, 0.7],
-                    opacity: [1, 1, 0],
-                  }}
-                  transition={{ duration: 0.85, ease: 'easeOut' }}
-                  style={{ backgroundColor: colors[i % colors.length] }}
-                  className="absolute w-4 h-4 rounded-full border border-[#1f1a17]"
-                />
-              );
-            })}
-          </div>
-        )}
-      </AnimatePresence>
+      {/* 1344x756 Scaled Stage */}
+      <div
+        style={{
+          width: '1344px',
+          height: '756px',
+          transform: `scale(${stageScale})`,
+          transformOrigin: 'center center',
+        }}
+        className="relative shrink-0"
+      >
+        {/* 1. Logo Sign + Marigold Garland & Diyas */}
+        <div
+          style={{ left: '68px', top: '24px', width: '285px' }}
+          className="absolute flex flex-col items-center z-20"
+        >
+          <svg width="240" height="44" viewBox="0 0 240 44" aria-hidden="true">
+            <path d="M8 6 Q60 36 120 8 Q180 36 232 6" fill="none" stroke="#15803d" strokeWidth="4" />
+            {[24, 48, 72, 96, 120, 144, 168, 192, 216].map((cx, i) => (
+              <circle
+                key={cx}
+                cx={cx}
+                cy={i % 2 === 0 ? 18 : 24}
+                r="7"
+                fill={i % 2 === 0 ? '#f59e0b' : '#ea580c'}
+              />
+            ))}
+          </svg>
 
-      {/* 4-Corner Vintage Indian Pop-Art Accents (Tertiary) */}
-      <PopArtCorners />
-
-      {/* Main 4-Part Layout: Strict 24px (p-6) outer padding and 24px (gap-6) section gaps */}
-      <div className="relative z-10 flex-1 flex flex-col justify-between max-w-[1440px] w-full mx-auto p-6 pb-20 lg:pb-6 gap-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center flex-1">
-          {/* LEFT COLUMN: Scalloped Brand Badge + Layer 1 Glass Step Banner & Group Cart */}
-          <motion.div
-            animate={placingFinale ? { x: -120, opacity: 0 } : { x: 0, opacity: 1 }}
-            transition={{ duration: 0.45 }}
-            className="lg:col-span-3 flex flex-col items-center lg:items-start gap-4"
-          >
-            {/* Vintage Scalloped / Framed Indian Signboard (Display 32px) */}
-            <motion.div
-              animate={{ y: [0, -4, 0] }}
-              transition={{ repeat: Infinity, duration: 4.5, ease: 'easeInOut' }}
-              className="relative p-2 rounded-2xl mandala-border border border-white/30 shadow-[0_12px_24px_rgba(0,0,0,0.28)] -rotate-1"
-            >
-              <div className="px-6 py-2 rounded-xl bg-[#d63826] border-2 border-[#f5b82e] flex flex-col items-center">
-                <span className="text-[12px] leading-[16px] font-medium font-mono-num tracking-widest text-[#f5b82e] uppercase">
-                  SMARTDINE OS
-                </span>
-                <h1 className="text-[32px] leading-[40px] font-bold font-display text-white tracking-wide">
-                  TIKKA HOUSE
-                </h1>
-              </div>
-            </motion.div>
-
-            {/* Layer 1 Base Glass Step Banner (Heading 20px + Caption 12px) */}
-            <div className="w-full max-w-xs rounded-2xl bg-white/15 backdrop-blur-xl border border-white/25 shadow-[0_8px_32px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.45)] p-4 flex flex-col gap-2">
-              <h2 className="text-[20px] leading-[24px] font-bold font-display text-[#f5b82e] uppercase tracking-tight drop-shadow">
-                {CATEGORY_STEP_LABELS[activeCategory] || 'PICK YOUR DISH'}
-              </h2>
-              <p className="text-[12px] leading-[16px] font-medium text-white/90">
-                Tap a tray to fill a spot.
-              </p>
-            </div>
-
-            {/* Layer 1 Base Glass Table #4 • Group Cart Pill (Caption 12px) */}
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 backdrop-blur-xl border border-white/25 shadow-[0_8px_32px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.45)] flex-wrap">
-              <span className="flex items-center gap-2 text-[12px] leading-[16px] font-medium text-white">
-                <Users className="w-4 h-4 text-[#f5b82e]" />
-                Table #{tableNumber}
-              </span>
-              <span className="h-4 w-px bg-white/30" />
-              {members.map((m) => (
-                <span
-                  key={m}
-                  className={`text-[12px] leading-[16px] font-medium px-2 py-0.5 rounded-full ${
-                    m === currentUser
-                      ? 'bg-[#f5b82e] text-[#1f1a17]'
-                      : 'bg-black/30 text-white'
-                  }`}
-                >
-                  {m === currentUser ? `${m} (You)` : m}
-                </span>
-              ))}
-            </div>
-          </motion.div>
-
-          {/* CENTER STAGE: Primary Focal Point Thali */}
-          <motion.div
-            animate={placingFinale ? { scale: 1.06 } : { scale: 1 }}
-            transition={{ type: 'spring', stiffness: 220, damping: 20 }}
-            className="lg:col-span-6 flex items-center justify-center"
-          >
-            <ThaliPlate cartItems={cartItems} />
-          </motion.div>
-
-          {/* RIGHT COLUMN (Desktop): 3D Red Cash Register */}
-          <motion.div
-            animate={placingFinale ? { x: 140, opacity: 0 } : { x: 0, opacity: 1 }}
-            transition={{ duration: 0.45 }}
-            className="hidden lg:flex lg:col-span-3 justify-center items-end"
-          >
-            <div className="w-full max-w-[304px]">
-              <CashRegister
-                cartItems={cartItems}
-                currentUser={currentUser}
-                onUndo={handleUndo}
-                onResetMine={handleResetMine}
-                onPlaceOrder={handlePlaceOrder}
+          <div className="relative w-[285px] h-[100px] rounded-xl bg-[#7E1F1C] border-2 border-[#D4A843] shadow-[0_12px_28px_rgba(0,0,0,0.45)] flex flex-col items-center justify-center px-4 text-center">
+            <div className="absolute -left-6 bottom-2 w-5 h-3 rounded-b-full bg-gradient-to-b from-[#F6DC8B] to-[#8C6420] border border-[#3B2012]">
+              <motion.div
+                animate={{ scale: [1, 1.2, 0.95, 1.1] }}
+                transition={{ repeat: Infinity, duration: 1.4 }}
+                className="w-2.5 h-4 -mt-4 mx-auto rounded-full bg-gradient-to-t from-orange-500 via-amber-300 to-white shadow-[0_0_10px_#f59e0b]"
               />
             </div>
-          </motion.div>
+            <div className="absolute -right-6 bottom-2 w-5 h-3 rounded-b-full bg-gradient-to-b from-[#F6DC8B] to-[#8C6420] border border-[#3B2012]">
+              <motion.div
+                animate={{ scale: [1, 1.15, 0.9, 1.2] }}
+                transition={{ repeat: Infinity, duration: 1.6 }}
+                className="w-2.5 h-4 -mt-4 mx-auto rounded-full bg-gradient-to-t from-orange-500 via-amber-300 to-white shadow-[0_0_10px_#f59e0b]"
+              />
+            </div>
+
+            <h1
+              style={{ fontFamily: "'Cinzel', serif" }}
+              className="text-[28px] leading-[32px] font-extrabold text-[#F6DC8B] tracking-wider"
+            >
+              TIKKA HOUSE
+            </h1>
+            <span className="text-[11px] leading-[16px] font-medium tracking-[0.2em] text-[#FFF4DC] uppercase mt-1">
+              ROYAL PITAL THALI EXPERIENCE
+            </span>
+          </div>
         </div>
 
-        {/* BOTTOM BAR: 3 Full-Bleed Stainless-Steel Buffet Pans */}
-        <motion.div
-          animate={placingFinale ? { y: 180, opacity: 0 } : { y: 0, opacity: 1 }}
-          transition={{ duration: 0.45 }}
-          className="w-full"
+        {/* 2. Table Banner with Glowing Marquee Bulbs */}
+        <div
+          style={{ left: '556px', top: '22px', width: '604px', height: '64px' }}
+          className="absolute z-20 rounded-xl bg-[#FFF4DC] border-4 border-[#7E1F1C] shadow-[0_8px_20px_rgba(0,0,0,0.45),0_0_0_2px_#D4A843] px-6 flex flex-col justify-center text-[#3B2012]"
         >
-          <ChafingDishes
-            menu={menu}
-            activeCategory={activeCategory}
-            onCategoryChange={setActiveCategory}
-            onAddDish={handleDishClickWithFly}
+          <div className="pointer-events-none absolute -top-1.5 left-3 right-3 flex justify-between">
+            {[...Array(16)].map((_, i) => (
+              <span
+                key={`t-${i}`}
+                className="w-2 h-2 rounded-full bg-[#FFF7CC] shadow-[0_0_6px_#f59e0b]"
+              />
+            ))}
+          </div>
+          <div className="pointer-events-none absolute -bottom-1.5 left-3 right-3 flex justify-between">
+            {[...Array(16)].map((_, i) => (
+              <span
+                key={`b-${i}`}
+                className="w-2 h-2 rounded-full bg-[#FFF7CC] shadow-[0_0_6px_#f59e0b]"
+              />
+            ))}
+          </div>
+
+          <div className="flex items-center justify-center text-[12px] leading-[16px] font-semibold">
+            <span className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#7E1F1C]" />
+              TABLE #{tableNumber} • {members.length} GUESTS ACTIVE:{' '}
+              {members.map((m) => (m === currentUser ? `${m} (You)` : m)).join(', ')}
+            </span>
+          </div>
+          <div className="flex items-center justify-center gap-2 text-[11px] leading-[16px] font-medium text-[#7E1F1C] mt-0.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+            LIVE KITCHEN: TANDOOR HOT • PREP TIME ~12 MINS
+          </div>
+        </div>
+
+        {/* 3. Thali */}
+        <div
+          style={{ left: '358px', top: '150px', width: '610px', height: '370px' }}
+          className="absolute z-10 flex items-center justify-center"
+        >
+          <RoyalThali cartItems={allThaliItems} />
+        </div>
+
+        {/* 4. Ticket & Printer + Action Panel */}
+        <div
+          style={{ left: '1030px', top: '176px', width: '305px', height: '572px' }}
+          className="absolute z-20 flex flex-col justify-end"
+        >
+          <OrderSlip
+            draftItems={draftItems}
+            sentBatches={sentBatches}
+            currentUser={currentUser}
+            billRequested={billRequested}
+            onUndo={handleUndo}
+            onResetMine={handleResetMine}
+            onSendToKitchen={handleSendToKitchen}
+            onCancelBatch={handleCancelBatch}
+            onAddMoreItems={scrollToMenuStrip}
+            onRequestFinalBill={handleRequestBill}
           />
-        </motion.div>
+        </div>
+
+        {/* 5. Dish Carousel */}
+        <div
+          ref={menuStripRef}
+          style={{ left: '0px', top: '530px', width: '1020px', height: '226px' }}
+          className="absolute z-20 px-4 flex items-end"
+        >
+          <ChafingDishes menu={menu} onAddDish={handleDishClickWithFly} />
+        </div>
       </div>
 
       {/* Flying Dish Clone Animation */}
@@ -309,27 +537,24 @@ export function App() {
         )}
       </AnimatePresence>
 
-      {/* Mobile Compact Retro Register Bar */}
-      {verified && !placingFinale && (
+      {/* Mobile Compact Order Slip Bar */}
+      {verified && (
         <div className="lg:hidden fixed bottom-0 inset-x-0 z-30">
-          <div className="bg-[#d63826] border-t-2 border-white/30 rounded-t-2xl shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
+          <div className="bg-[#1f1a17] border-t-2 border-[#f5b82e]/50 rounded-t-2xl shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
             <button
               type="button"
               onClick={() => setMobileDrawerOpen((o) => !o)}
               className="w-full px-4 py-4 flex items-center justify-between text-white text-[14px] leading-[20px] font-medium cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <Receipt className="w-4 h-4 text-[#f5b82e]" />
-                Register ({cartItems.reduce((s, i) => s + i.qty, 0)} items)
+                <ClipboardList className="w-4 h-4 text-[#f5b82e]" />
+                Order Slip ({totalDishCount} dishes)
               </span>
-              <span className="flex items-center gap-2 font-mono-num text-[#22d3ee]">
-                ₹{totalAmount.toFixed(2)}
-                {mobileDrawerOpen ? (
-                  <ChevronDown className="w-4 h-4 text-white" />
-                ) : (
-                  <ChevronUp className="w-4 h-4 text-white" />
-                )}
-              </span>
+              {mobileDrawerOpen ? (
+                <ChevronDown className="w-4 h-4 text-white" />
+              ) : (
+                <ChevronUp className="w-4 h-4 text-white" />
+              )}
             </button>
 
             <AnimatePresence>
@@ -338,14 +563,22 @@ export function App() {
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
-                  className="overflow-hidden px-4 pb-4 max-h-[75vh] overflow-y-auto bg-[#18b5c4]/95 pt-4"
+                  className="overflow-hidden px-4 pb-4 max-h-[75vh] overflow-y-auto bg-[#5A3420] pt-4"
                 >
-                  <CashRegister
-                    cartItems={cartItems}
+                  <OrderSlip
+                    draftItems={draftItems}
+                    sentBatches={sentBatches}
                     currentUser={currentUser}
+                    billRequested={billRequested}
                     onUndo={handleUndo}
                     onResetMine={handleResetMine}
-                    onPlaceOrder={handlePlaceOrder}
+                    onSendToKitchen={handleSendToKitchen}
+                    onCancelBatch={handleCancelBatch}
+                    onAddMoreItems={() => {
+                      setMobileDrawerOpen(false);
+                      scrollToMenuStrip();
+                    }}
+                    onRequestFinalBill={handleRequestBill}
                   />
                 </motion.div>
               )}
@@ -354,7 +587,7 @@ export function App() {
         </div>
       )}
 
-      {/* Screen 1: Table Pass Gatekeeper */}
+      {/* Table Pass Gatekeeper */}
       {!verified && (
         <TablePass
           tableNumber={tableNumber}
@@ -365,32 +598,32 @@ export function App() {
         />
       )}
 
-      {/* Screen 3: Order Confirmation & 60-Second Grace Lock Modal */}
-      {showOrderModal && (
-        <OrderTracker
-          cartItems={cartItems}
-          currentUser={currentUser}
-          tableNumber={tableNumber}
-          graceSeconds={graceSeconds}
-          onSkipGrace={() => setGraceSeconds(0)}
-          onCancelOrder={() => {
-            setShowOrderModal(false);
-            setPlacingFinale(false);
-          }}
-        />
-      )}
-
-      {/* Collapsible Demo Controls (Bottom-Left Gear) */}
+      {/* Collapsible Demo Controls */}
       {verified && (
         <DemoControls
           paneerOutOfStock={paneerOutOfStock}
           onTogglePaneerStock={handleTogglePaneerStock}
           onSimulateFriendAdd={handleSimulateFriendAdd}
-          onSkipGraceTimer={() => setGraceSeconds(0)}
-          showSkipGrace={showOrderModal && graceSeconds > 0}
+          onSkipGraceTimer={handleSkipGraceAll}
+          showSkipGrace={sentBatches.some((b) => b.graceSeconds > 0)}
         />
       )}
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Navigate to="/table/4" replace />} />
+        <Route path="/table/:tableNo" element={<CustomerTableView />} />
+        <Route path="/waiter" element={<WaiterDashboard />} />
+        <Route path="/kitchen" element={<KitchenDashboard />} />
+        <Route path="/billing" element={<BillingDashboard />} />
+      </Routes>
+      <StaffModeSwitcher />
+    </BrowserRouter>
   );
 }
 

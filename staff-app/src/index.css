@@ -1,0 +1,135 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #18b5c4;
+    color: #1f1a17;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Fredoka', cursive, sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-led {
+    font-family: 'VT323', 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Vibrant Turquoise Tabletop with Overhead Spotlight */
+.popart-tabletop {
+  background-color: #18b5c4;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(255, 250, 225, 0.24) 0%, rgba(24, 181, 196, 0.1) 42%, rgba(7, 88, 98, 0.45) 90%);
+}
+
+/* Subtle SVG Noise / Paper Grain Overlay */
+.noise-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  opacity: 0.04;
+}
+
+/* Multi-Stop Gleaming Stainless Steel */
+.brushed-steel {
+  background: linear-gradient(
+    135deg,
+    #d4dade 0%,
+    #f7f9fb 18%,
+    #b7c0c9 38%,
+    #eef2f5 58%,
+    #9ea8b2 78%,
+    #dce2e8 100%
+  );
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.95),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.28);
+}
+
+/* Ribbed Stainless-Steel Chafing Lid */
+.ribbed-steel-lid {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.26) 0px,
+      rgba(255, 255, 255, 0.26) 4px,
+      rgba(0, 0, 0, 0.15) 4px,
+      rgba(0, 0, 0, 0.15) 8px
+    ),
+    linear-gradient(180deg, #eff2f5 0%, #c1c9d1 45%, #8f99a3 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.85),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.35);
+}
+
+/* Royal Pital (Brass) Thali Metallic Rim */
+.thali-rim {
+  background: conic-gradient(
+    from 200deg,
+    #8b6508,
+    #f3e5ab,
+    #b8860b,
+    #fff8dc,
+    #8b6508,
+    #d4af37,
+    #c5a059,
+    #f3e5ab,
+    #8b6508
+  );
+  box-shadow:
+    inset 0 3px 8px rgba(255, 248, 220, 0.85),
+    inset 0 -6px 14px rgba(45, 28, 5, 0.65);
+}
+
+.thali-well {
+  background: radial-gradient(
+    circle at 35% 30%,
+    #f7ecc4 0%,
+    #d4af37 45%,
+    #b8860b 80%,
+    #7a5605 100%
+  );
+  box-shadow:
+    inset 0 6px 14px rgba(45, 28, 5, 0.55),
+    inset 0 -2px 4px rgba(255, 248, 220, 0.7),
+    0 1px 2px rgba(255, 248, 220, 0.5);
+}
+
+/* Upward-Printing Receipt Serrated Top Edge */
+.receipt-zigzag-top {
+  background-image:
+    linear-gradient(135deg, transparent 50%, #fffdf7 50%),
+    linear-gradient(225deg, transparent 50%, #fffdf7 50%);
+  background-position: top left;
+  background-size: 12px 10px;
+  background-repeat: repeat-x;
+}
+
+/* Scalloped / Mandala Pop-Art Border */
+.mandala-border {
+  background-image: repeating-linear-gradient(
+    45deg,
+    #d63826 0px,
+    #d63826 12px,
+    #f5b82e 12px,
+    #f5b82e 24px
+  );
+}
+
+.custom-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.custom-scroll::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.08);
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(214, 56, 38, 0.45);
+  border-radius: 9999px;
+}

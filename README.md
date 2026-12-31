@@ -1,16 +1,44 @@
-# React + Vite
+# SmartDine OS — Tikka House
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A full-stack **Restaurant Table Ordering & Operations Platform** built with **FastAPI**, **React + Vite + Tailwind CSS + Framer Motion**, **SQLite**, **WebSockets**, and **AIML** (prank/anomaly detection & kitchen wait-time prediction).
 
-Currently, two official plugins are available:
+![Tikka House Dashboard](customer-app/public/assets/royal-table-bg.png)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Architecture
 
-## React Compiler
+```text
+samrthotel/
+├── backend/         # FastAPI + SQLite + WebSockets + AIML + JWT Auth + Geofencing
+├── customer-app/    # Guest-only QR Ordering UI (Port 5173)
+└── staff-app/       # Staff-only Waiter, Kitchen, Billing & Owner Portals (Port 5174)
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Key Features
 
-## Expanding the Oxlint configuration
+- **Location-First QR Gate:** High-precision `watchPosition` GPS verification, anti-VPN/proxy & spoof detection, 7-language switcher (`EN`, `ಕನ್ನಡ`, `हिन्दी`, `தமிழ்`, `తెలుగు`, `മലയാളം`, `मराठी`), and 4-digit table PIN fallback.
+- **KOT-Only Customer Ordering:** Strict `ALL` / `VEG` / `NON-VEG` diet isolation with shared Beverages, Ice Cream & Desserts, interactive platter, 5-stage live KOT tracker, Call a Waiter, Free WiFi copy card, and post-meal 5-star review modal.
+- **Waiter Approval Gate:** Orders route to the assigned waiter (`PENDING_WAITER_APPROVAL`) before releasing to the Kitchen Display System (`NEW` → `COOKING` → `READY`).
+- **Owner Command Portal:** No-GPS login, live KPIs, table–waiter assignment, dynamic hotel location & geofence editor, menu stock control, and blocked VPN/spoof security alerts.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Quick Start
+
+### 1. Backend
+```bash
+cd backend
+pip install -r requirements.txt
+python -m uvicorn main:app --reload
+```
+
+### 2. Customer App (Port 5173)
+```bash
+cd customer-app
+npm install
+npm run dev
+```
+
+### 3. Staff App (Port 5174)
+```bash
+cd staff-app
+npm install
+npm run dev
+```

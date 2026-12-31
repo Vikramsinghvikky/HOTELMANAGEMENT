@@ -7,6 +7,7 @@ import {
   VALID_TABLE_PIN,
   haversineDistanceMeters,
 } from '../utils/haversine';
+import { api } from '../services/api';
 
 export function TablePass({ tableNumber = 4, onVerified }) {
   const [name, setName] = useState('Vikram');
@@ -71,7 +72,7 @@ export function TablePass({ tableNumber = 4, onVerified }) {
     );
   };
 
-  const handleVerifySubmit = (e) => {
+  const handleVerifySubmit = async (e) => {
     e.preventDefault();
     setError('');
     const trimmedName = name.trim();
@@ -86,6 +87,18 @@ export function TablePass({ tableNumber = 4, onVerified }) {
     if (!geoValid && !pinValid) {
       setError(`Verify your GPS location or enter the 4-digit Table PIN (${VALID_TABLE_PIN}).`);
       return;
+    }
+
+    try {
+      const res = await api.verifyTable(tableNumber, {
+        pin: pin.trim() || VALID_TABLE_PIN,
+      });
+      if (res?.active_session_token) {
+        sessionStorage.setItem(`smartdine_session_${tableNumber}`, res.active_session_token);
+      }
+    } catch {
+      // Fallback for offline demo mode
+      sessionStorage.setItem(`smartdine_session_${tableNumber}`, `demo-session-${tableNumber}`);
     }
 
     setIsStamped(true);
