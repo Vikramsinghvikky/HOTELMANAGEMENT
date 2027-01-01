@@ -1,44 +1,60 @@
 # SmartDine OS — Tikka House
 
-A full-stack **Restaurant Table Ordering & Operations Platform** built with **FastAPI**, **React + Vite + Tailwind CSS + Framer Motion**, **SQLite**, **WebSockets**, and **AIML** (prank/anomaly detection & kitchen wait-time prediction).
+A production-hardened **4-App Restaurant Table Ordering & Operations Platform** built with **FastAPI**, **React + Vite + Tailwind CSS + Framer Motion**, **SQLite WAL / PostgreSQL**, **Redis**, **WebSockets**, and **8 AI/ML Modules**.
 
 ![Tikka House Dashboard](customer-app/public/assets/royal-table-bg.png)
 
-## Architecture
+## 4-App Architecture
 
 ```text
 samrthotel/
-├── backend/         # FastAPI + SQLite + WebSockets + AIML + JWT Auth + Geofencing
-├── customer-app/    # Guest-only QR Ordering UI (Port 5173)
-└── staff-app/       # Staff-only Waiter, Kitchen, Billing & Owner Portals (Port 5174)
+├── backend/         # FastAPI + SQLite WAL / Postgres + Redis + AI/ML + WebSockets (Port 8000)
+├── customer-app/    # Guest QR Table Ordering UI (Port 5173)
+├── staff-app/       # Staff-only Waiter, Kitchen & Billing Portals (Port 5174)
+└── owner-app/       # Standalone Owner Command Center — No GPS Required (Port 5175)
 ```
 
-## Key Features
+## How It Works (End-to-End Flow)
 
-- **Location-First QR Gate:** High-precision `watchPosition` GPS verification, anti-VPN/proxy & spoof detection, 7-language switcher (`EN`, `ಕನ್ನಡ`, `हिन्दी`, `தமிழ்`, `తెలుగు`, `മലയാളം`, `मराठी`), and 4-digit table PIN fallback.
-- **KOT-Only Customer Ordering:** Strict `ALL` / `VEG` / `NON-VEG` diet isolation with shared Beverages, Ice Cream & Desserts, interactive platter, 5-stage live KOT tracker, Call a Waiter, Free WiFi copy card, and post-meal 5-star review modal.
-- **Waiter Approval Gate:** Orders route to the assigned waiter (`PENDING_WAITER_APPROVAL`) before releasing to the Kitchen Display System (`NEW` → `COOKING` → `READY`).
-- **Owner Command Portal:** No-GPS login, live KPIs, table–waiter assignment, dynamic hotel location & geofence editor, menu stock control, and blocked VPN/spoof security alerts.
+```mermaid
+flowchart LR
+    A[Guest Scans Table QR] --> B[LocationGate: GPS + Anti-VPN]
+    B -->|Verified| C[ORDER FOOD + AI Waiter / Budget Thali]
+    C -->|Draft Cart| D[Submit Order: PENDING_WAITER_APPROVAL]
+    D -->|WebSocket| E[Waiter Portal: Approve / Reject]
+    E -->|Approved| F[Kitchen Display: NEW -> PREPARING -> READY -> SERVED]
+    F -->|Live Sync| C
+    F --> G[Billing Desk: GST & Settlement]
+    H[Owner App: Port 5175] -->|No GPS| I[Menu Prices, Photos, Combos, Staff & AI Insights]
+```
 
 ## Quick Start
 
-### 1. Backend
-```bash
+### 1. Backend (Port `8000`)
+```powershell
 cd backend
 pip install -r requirements.txt
-python -m uvicorn main:app --reload
+python -m ai.trainer --force
+python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### 2. Customer App (Port 5173)
-```bash
+### 2. Customer App (Port `5173`)
+```powershell
 cd customer-app
 npm install
 npm run dev
 ```
 
-### 3. Staff App (Port 5174)
-```bash
+### 3. Staff App (Port `5174`)
+```powershell
 cd staff-app
+npm install
+npm run dev
+```
+
+### 4. Owner App (Port `5175`)
+```powershell
+cd owner-app
 npm install
 npm run dev
 ```

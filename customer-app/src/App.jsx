@@ -89,12 +89,22 @@ function CustomerTableExperience({ overrideTableNo, overrideQrId }) {
 
   useEffect(() => {
     const disconnect = connectWS(`/ws/table/${tableNumber}`, (msg) => {
-      if (msg.event === 'STOCK_UPDATED') {
+      if (msg.event === 'STOCK_UPDATED' || msg.event === 'MENU_STOCK_UPDATED') {
         setMenu((prev) =>
           prev.map((d) =>
             d.backendId === msg.item_id ? { ...d, in_stock: msg.in_stock } : d
           )
         );
+      } else if (msg.event === 'MENU_UPDATED') {
+        api.getMenu().then((backendMenu) => {
+          if (!Array.isArray(backendMenu)) return;
+          setMenu((prev) =>
+            prev.map((localDish) => {
+              const match = backendMenu.find((b) => b.id === localDish.backendId || b.name.toLowerCase() === localDish.name.toLowerCase());
+              return match ? { ...localDish, backendId: match.id, in_stock: match.in_stock, price: match.price ?? localDish.price } : localDish;
+            })
+          );
+        }).catch(() => {});
       } else if (
         msg.event === 'BATCH_STATUS_UPDATED' ||
         msg.type === 'BATCH_STATUS_UPDATED' ||

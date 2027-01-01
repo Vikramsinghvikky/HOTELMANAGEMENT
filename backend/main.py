@@ -1,38 +1,110 @@
+import asyncio
 import json
 import math
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from pathlib import Path
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from database import Base, SessionLocal, engine, get_db
 from ml_engine import ml_engine
-from models import Bill, DiningTable, MenuItem, OrderBatch, RestaurantSettings, Review, SecurityEvent, StaffUser
+from models import AIComboSuggestion, AIModelRun, Bill, Combo, DiningTable, IdempotencyKey, MenuAuditLog, MenuItem, OrderBatch, RestaurantSettings, Review, SecurityEvent, StaffAuditLog, StaffUser
 from seed import ensure_sqlite_columns, seed_database
-from config import DEV_BYPASS_GPS
+from ai.metadata import backfill_menu_metadata
+from ai.rag_waiter import run_menu_chat
+from ai.thali_builder import build_group_thali
+from ai.pairing_engine import get_cart_pairings
+from ai.allergy_guard import check_dish_safety, parse_restrictions_text
+from ai.eta_predictor import predict_batch_eta
+from ai.menu_engineering import compute_menu_engineering, generate_combo_suggestions
+from ai.demand_forecaster import forecast_demand
+from ai.anomaly_scorer import score_order_anomaly
+from ai.trainer import run_training_pipeline
+from config import CORS_ORIGINS, DEV_BYPASS_GPS, ENABLE_API_DOCS, REDIS_URL
+from logging_config import setup_logging
 from geofence import check_geofence, check_geofence_detailed, get_active_hotel_location
 from anti_vpn import check_ip_vpn_or_proxy, check_gps_telemetry_spoof
 from auth import verify_password, create_access_token, require_role
+from cache import cache_get, cache_set, cache_invalidate_prefix, get_redis
+from circuit_breaker import redis_breaker, vpn_breaker, webhook_breaker
+from idempotency import check_idempotency, save_idempotency, compute_request_hash
+from backup import run_sqlite_backup, list_backups
+from worker import get_queue_stats
 
+setup_logging()
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="SmartDine OS Backend", version="1.0.0")
+limiter = Limiter(
+    key_func=get_remote_address,
+    storage_uri=REDIS_URL if REDIS_URL else "memory://",
+    default_limits=["120/minute"],
+)
+
+app = FastAPI(
+    title="SmartDine OS Backend",
+    version="1.0.0",
+    docs_url="/docs" if ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_API_DOCS else None,
+)
+app.state.limiter = limiter
+
+UPLOADS_DIR = Path(__file__).resolve().parent / "uploads" / "dishes"
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR.parent)), name="uploads")
+
+
+@app.middleware("http")
+async def request_id_middleware(request: Request, call_next):
+    req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())[:8]
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = req_id
+    return response
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={
+            "error_code": "RATE_LIMITED",
+            "detail": "Too many requests. Please wait a moment.",
+            "retry_after": 60,
+        },
+        headers={"Retry-After": "60"},
+    )
+
+
+@app.middleware("http")
+async def timeout_middleware(request: Request, call_next):
+    if request.url.path.startswith("/ws") or request.url.path.startswith("/api/owner/backup"):
+        return await call_next(request)
+    try:
+        return await asyncio.wait_for(call_next(request), timeout=15.0)
+    except asyncio.TimeoutError:
+        return JSONResponse(
+            status_code=504,
+            content={"error_code": "GATEWAY_TIMEOUT", "detail": "Request timed out after 15s"},
+        )
+
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "Origin"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "Idempotency-Key"],
 )
 
 
@@ -47,6 +119,7 @@ def on_startup():
     db = SessionLocal()
     try:
         seed_database(db)
+        backfill_menu_metadata(db)
     finally:
         db.close()
 
@@ -342,7 +415,7 @@ def staff_login(payload: StaffLoginRequest, request: Request, db: Session = Depe
         if payload.lat is None or payload.lng is None:
             raise HTTPException(
                 status_code=403,
-                detail="Access Denied — Staff must be inside the restaurant to log in.",
+                detail={"error_code": "LOCATION_REQUIRED", "detail": "Live restaurant GPS location is required to log in."},
             )
         is_inside, dist = check_geofence(payload.lat, payload.lng)
         if not is_inside:
@@ -863,8 +936,8 @@ def update_owner_hotel_location(
         raise HTTPException(status_code=400, detail="Invalid latitude or longitude range")
     if not (25 <= payload.radius_meters <= 500):
         raise HTTPException(status_code=400, detail="Radius must be between 25m and 500m")
-    if not (50 <= payload.max_accuracy_meters <= 500):
-        raise HTTPException(status_code=400, detail="Max GPS accuracy must be between 50m and 500m")
+    if not (50 <= payload.max_accuracy_meters <= 250):
+        raise HTTPException(status_code=400, detail="Max GPS accuracy must be between 50m and 250m")
     if payload.accuracy_meters is not None and payload.accuracy_meters > 200 and not payload.allow_coarse_override:
         raise HTTPException(
             status_code=400,
@@ -1204,3 +1277,952 @@ def get_owner_staff(
         }
         for u in users
     ]
+
+
+@app.get("/health/live")
+def health_live():
+    return {"status": "ok", "service": "smartdine-os"}
+
+
+@app.get("/health/ready")
+async def health_ready(db: Session = Depends(get_db)):
+    db_ok = False
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    redis_status = "disabled"
+    client = await get_redis()
+    if client is not None:
+        try:
+            await client.ping()
+            redis_status = "connected"
+        except Exception:
+            redis_status = "degraded"
+
+    payload = {
+        "status": "ready" if db_ok else "unhealthy",
+        "database": "ok" if db_ok else "error",
+        "redis": redis_status,
+        "queue": get_queue_stats(),
+        "circuit_breakers": {
+            "redis": redis_breaker.state_dict(),
+            "vpn_lookup": vpn_breaker.state_dict(),
+            "webhook": webhook_breaker.state_dict(),
+        },
+    }
+    if not db_ok:
+        return JSONResponse(status_code=503, content=payload)
+    return payload
+
+
+@app.get("/api/owner/backups")
+def get_owner_backups(_owner: dict = Depends(require_role("OWNER"))):
+    return {"backups": list_backups()}
+
+
+@app.post("/api/owner/backup/run")
+def trigger_owner_backup(_owner: dict = Depends(require_role("OWNER"))):
+    return run_sqlite_backup()
+
+
+@app.get("/api/owner/system-health")
+async def get_owner_system_health(
+    _owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    ready = await health_ready(db)
+    if isinstance(ready, JSONResponse):
+        return ready
+    return {**ready, "backups": list_backups()[:5]}
+
+
+# --- AI / ML Endpoints ---
+class AIMenuChatRequest(BaseModel):
+    message: str
+    language: str = "en"
+    diet_mode: str = "ALL"
+    budget: Optional[float] = None
+    people: int = 2
+    restrictions: List[str] = []
+    exclude_ids: List[int] = []
+
+
+class AIThaliBuilderRequest(BaseModel):
+    headcount: int = 2
+    diet_mode: str = "ALL"
+    spice_level: str = "MEDIUM"
+    target_budget: float = 800.0
+    restrictions: List[str] = []
+    include_drinks: bool = True
+    include_dessert: bool = True
+    budget_mode: str = "BEST_VALUE"
+
+
+class AIAllergyCheckRequest(BaseModel):
+    restrictions: List[str] = []
+    free_text: str = ""
+    item_ids: List[int] = []
+
+
+@app.post("/api/ai/menu-chat")
+@limiter.limit("12/minute")
+async def ai_menu_chat(request: Request, payload: AIMenuChatRequest, db: Session = Depends(get_db)):
+    return await run_menu_chat(
+        db=db,
+        message=payload.message,
+        language=payload.language,
+        diet_mode=payload.diet_mode,
+        budget=payload.budget,
+        people=payload.people,
+        restrictions=payload.restrictions,
+        exclude_ids=payload.exclude_ids,
+    )
+
+
+@app.post("/api/ai/thali-builder")
+@limiter.limit("15/minute")
+def ai_thali_builder(request: Request, payload: AIThaliBuilderRequest, db: Session = Depends(get_db)):
+    return build_group_thali(
+        db=db,
+        headcount=max(1, min(20, payload.headcount)),
+        diet_mode=payload.diet_mode,
+        spice_level=payload.spice_level,
+        target_budget=max(150.0, min(50000.0, payload.target_budget)),
+        restrictions=payload.restrictions,
+        include_drinks=payload.include_drinks,
+        include_dessert=payload.include_dessert,
+        budget_mode=payload.budget_mode,
+    )
+
+
+@app.get("/api/ai/pairings")
+def ai_pairings(
+    items: str = "",
+    diet_mode: str = "ALL",
+    restrictions: str = "",
+    db: Session = Depends(get_db),
+):
+    cart_ids = [int(x) for x in items.split(",") if x.strip().isdigit()]
+    rest_list = [r.strip() for r in restrictions.split(",") if r.strip()]
+    return {"pairings": get_cart_pairings(db, cart_ids, diet_mode, rest_list)}
+
+
+@app.post("/api/ai/allergy-check")
+def ai_allergy_check(payload: AIAllergyCheckRequest, db: Session = Depends(get_db)):
+    combined = list(dict.fromkeys(payload.restrictions + parse_restrictions_text(payload.free_text)))
+    query = db.query(MenuItem)
+    if payload.item_ids:
+        query = query.filter(MenuItem.id.in_(payload.item_ids))
+    items = query.all()
+    results = {}
+    for item in items:
+        results[item.id] = check_dish_safety(item, combined)
+    return {"restrictions": combined, "results": results}
+
+
+@app.get("/api/ai/eta/table/{table_no}")
+def ai_table_eta(table_no: int, db: Session = Depends(get_db)):
+    latest = (
+        db.query(OrderBatch)
+        .filter(OrderBatch.table_no == table_no, OrderBatch.status.notin_(["CANCELLED", "REJECTED"]))
+        .order_by(OrderBatch.id.desc())
+        .first()
+    )
+    if not latest or latest.approval_status != "APPROVED":
+        return {"eta_status": "AWAITING_WAITER", "estimated_ready_at": None}
+    items = json.loads(latest.items_json or "[]")
+    eta = predict_batch_eta(db, items)
+    return {"eta_status": latest.status, **eta}
+
+
+@app.get("/api/owner/ai/menu-engineering")
+def owner_menu_engineering(
+    window_days: int = 30,
+    _owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    eng = compute_menu_engineering(db, window_days)
+    combos = db.query(AIComboSuggestion).order_by(AIComboSuggestion.id.desc()).limit(10).all()
+    return {
+        **eng,
+        "combos": [
+            {
+                "id": c.id,
+                "title": c.title,
+                "description": c.description,
+                "target_days": c.target_days,
+                "normal_total": c.normal_total,
+                "suggested_price": c.suggested_price,
+                "estimated_margin_pct": c.estimated_margin_pct,
+                "rationale": c.rationale,
+                "status": c.status,
+            }
+            for c in combos
+        ],
+    }
+
+
+@app.post("/api/owner/ai/combos/generate")
+def owner_generate_combos(
+    _owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    return {"combos": generate_combo_suggestions(db)}
+
+
+@app.post("/api/owner/ai/combos/{combo_id}/approve")
+def owner_approve_combo(
+    combo_id: int,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    combo = db.query(AIComboSuggestion).filter(AIComboSuggestion.id == combo_id).first()
+    if not combo:
+        raise HTTPException(status_code=404, detail="Combo not found")
+    combo.status = "APPROVED"
+    combo.decided_at = datetime.now(timezone.utc).isoformat()
+    combo.decided_by = owner.get("sub", "owner")
+    db.commit()
+    return {"id": combo.id, "status": combo.status}
+
+
+@app.post("/api/owner/ai/combos/{combo_id}/dismiss")
+def owner_dismiss_combo(
+    combo_id: int,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    combo = db.query(AIComboSuggestion).filter(AIComboSuggestion.id == combo_id).first()
+    if not combo:
+        raise HTTPException(status_code=404, detail="Combo not found")
+    combo.status = "DISMISSED"
+    combo.decided_at = datetime.now(timezone.utc).isoformat()
+    combo.decided_by = owner.get("sub", "owner")
+    db.commit()
+    return {"id": combo.id, "status": combo.status}
+
+
+@app.get("/api/owner/ai/demand-forecast")
+def owner_demand_forecast(
+    days: int = 7,
+    _owner: dict = Depends(require_role("OWNER")),
+):
+    return forecast_demand(max(1, min(14, days)))
+
+
+@app.post("/api/owner/ai/retrain")
+@limiter.limit("2/minute")
+def owner_retrain_ai(request: Request, _owner: dict = Depends(require_role("OWNER"))):
+    return run_training_pipeline()
+
+
+@app.get("/api/owner/ai/model-runs")
+def owner_model_runs(_owner: dict = Depends(require_role("OWNER")), db: Session = Depends(get_db)):
+    runs = db.query(AIModelRun).order_by(AIModelRun.id.desc()).limit(12).all()
+    return [
+        {
+            "id": r.id,
+            "model_name": r.model_name,
+            "row_count": r.row_count,
+            "is_bootstrap": r.is_bootstrap,
+            "metrics": json.loads(r.metrics_json or "{}"),
+            "trained_at": r.trained_at,
+        }
+        for r in runs
+    ]
+
+
+# --- Phase 3: Owner Menu CRUD, Image Upload, Chef Stock Control & Combos ---
+class OwnerMenuCreateRequest(BaseModel):
+    name: str
+    diet_type: str = "VEG"
+    category: str = "CURRIES"
+    station: str = "MAIN_KITCHEN"
+    price: float
+    cost_price: Optional[float] = None
+    base_prep_mins: int = 12
+    spice_level: str = "MEDIUM"
+    ingredients: List[str] = []
+    allergens: List[str] = []
+    is_jain_adaptable: bool = False
+    image_url: Optional[str] = None
+    in_stock: bool = True
+
+
+class OwnerMenuUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    diet_type: Optional[str] = None
+    category: Optional[str] = None
+    station: Optional[str] = None
+    price: Optional[float] = None
+    cost_price: Optional[float] = None
+    base_prep_mins: Optional[int] = None
+    spice_level: Optional[str] = None
+    ingredients: Optional[List[str]] = None
+    allergens: Optional[List[str]] = None
+    is_jain_adaptable: Optional[bool] = None
+    image_url: Optional[str] = None
+    in_stock: Optional[bool] = None
+
+
+class StockToggleRequest(BaseModel):
+    is_available: bool
+    reason: Optional[str] = None
+
+
+class ComboItemInput(BaseModel):
+    menu_item_id: int
+    qty: int = 1
+
+
+class ComboCreateRequest(BaseModel):
+    title: str
+    description: str = ""
+    diet_type: str = "VEG"
+    items: List[ComboItemInput]
+    combo_price: float
+    image_url: Optional[str] = None
+    target_days: str = "ALL_DAYS"
+    is_active: bool = True
+
+
+def _log_menu_audit(
+    db: Session,
+    item: MenuItem,
+    action: str,
+    old_val: dict | None,
+    new_val: dict | None,
+    reason: str | None,
+    actor: dict,
+):
+    db.add(
+        MenuAuditLog(
+            menu_item_id=item.id,
+            dish_name=item.name,
+            action=action,
+            old_value_json=json.dumps(old_val) if old_val else None,
+            new_value_json=json.dumps(new_val) if new_val else None,
+            reason=reason,
+            actor_user_id=actor.get("uid"),
+            actor_name=actor.get("name", actor.get("sub", "Staff")),
+            actor_role=actor.get("role", "OWNER"),
+        )
+    )
+
+
+@app.post("/api/owner/uploads/dish-image")
+@limiter.limit("20/minute")
+async def upload_dish_image(
+    request: Request,
+    file: UploadFile = File(...),
+    _owner: dict = Depends(require_role("OWNER")),
+):
+    data = await file.read()
+    if len(data) > 3 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image exceeds 3 MB limit")
+
+    # Magic-byte validation (JPEG, PNG, WebP only)
+    ext = None
+    if data.startswith(b"\xff\xd8\xff"):
+        ext = "jpg"
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+        ext = "png"
+    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        ext = "webp"
+    if not ext:
+        raise HTTPException(status_code=400, detail="Invalid image format. Only JPEG, PNG, and WebP allowed.")
+
+    filename = f"{uuid.uuid4().hex}.{ext}"
+    dest = UPLOADS_DIR / filename
+    dest.write_bytes(data)
+    return {"image_url": f"/uploads/dishes/{filename}"}
+
+
+@app.get("/api/owner/menu")
+def owner_list_menu(
+    include_archived: bool = False,
+    _owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    q = db.query(MenuItem)
+    if not include_archived:
+        q = q.filter(MenuItem.is_archived == False)
+    items = q.order_by(MenuItem.id.asc()).all()
+    return [
+        {
+            "id": i.id,
+            "name": i.name,
+            "diet_type": i.diet_type,
+            "category": i.category,
+            "station": i.station,
+            "price": i.price,
+            "cost_price": i.cost_price,
+            "in_stock": i.in_stock,
+            "is_archived": i.is_archived,
+            "sold_out_reason": i.sold_out_reason,
+            "stock_updated_by_name": i.stock_updated_by_name,
+            "stock_updated_by_role": i.stock_updated_by_role,
+            "stock_updated_at": i.stock_updated_at,
+            "base_prep_mins": i.base_prep_mins,
+            "spice_level": i.spice_level,
+            "ingredients": json.loads(i.ingredients_json or "[]"),
+            "allergens": json.loads(i.allergens_json or "[]"),
+            "is_jain_adaptable": i.is_jain_adaptable,
+            "image_url": i.image_url,
+        }
+        for i in items
+    ]
+
+
+@app.post("/api/owner/menu")
+async def owner_create_menu_item(
+    payload: OwnerMenuCreateRequest,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    if payload.price <= 0:
+        raise HTTPException(status_code=400, detail="Price must be positive")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    item = MenuItem(
+        name=payload.name.strip(),
+        diet_type=payload.diet_type.upper(),
+        category=payload.category.upper(),
+        station=payload.station.upper(),
+        price=payload.price,
+        cost_price=payload.cost_price or round(payload.price * 0.38, 2),
+        base_prep_mins=payload.base_prep_mins,
+        spice_level=payload.spice_level.upper(),
+        ingredients_json=json.dumps(payload.ingredients),
+        allergens_json=json.dumps(payload.allergens),
+        is_jain_adaptable=payload.is_jain_adaptable,
+        image_url=payload.image_url,
+        in_stock=payload.in_stock,
+        created_at=now_iso,
+        updated_at=now_iso,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    _log_menu_audit(db, item, "CREATE", None, {"price": item.price, "in_stock": item.in_stock}, None, owner)
+    db.commit()
+    await cache_invalidate_prefix("menu:")
+    await cache_invalidate_prefix("rag:")
+    await manager.broadcast_all_tables({"event": "MENU_UPDATED", "item_id": item.id})
+    return {"id": item.id, "name": item.name, "price": item.price}
+
+
+@app.put("/api/owner/menu/{item_id}")
+async def owner_update_menu_item(
+    item_id: int,
+    payload: OwnerMenuUpdateRequest,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    item = db.query(MenuItem).filter(MenuItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+    old_price = item.price
+    for field in ("name", "diet_type", "category", "station", "price", "cost_price", "base_prep_mins", "spice_level", "is_jain_adaptable", "image_url", "in_stock"):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(item, field, val)
+    if payload.ingredients is not None:
+        item.ingredients_json = json.dumps(payload.ingredients)
+    if payload.allergens is not None:
+        item.allergens_json = json.dumps(payload.allergens)
+    item.updated_at = datetime.now(timezone.utc).isoformat()
+    action = "PRICE_CHANGE" if (payload.price is not None and payload.price != old_price) else "UPDATE"
+    _log_menu_audit(db, item, action, {"price": old_price}, {"price": item.price}, None, owner)
+    db.commit()
+    await cache_invalidate_prefix("menu:")
+    await cache_invalidate_prefix("rag:")
+    await manager.broadcast_all_tables({"event": "MENU_UPDATED", "item_id": item.id, "price": item.price})
+    return {"id": item.id, "name": item.name, "price": item.price}
+
+
+@app.delete("/api/owner/menu/{item_id}")
+async def owner_archive_menu_item(
+    item_id: int,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    item = db.query(MenuItem).filter(MenuItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+    item.is_archived = True
+    item.in_stock = False
+    _log_menu_audit(db, item, "ARCHIVE", None, {"is_archived": True}, None, owner)
+    db.commit()
+    await cache_invalidate_prefix("menu:")
+    await cache_invalidate_prefix("rag:")
+    await manager.broadcast_all_tables({"event": "MENU_UPDATED", "item_id": item.id})
+    return {"id": item.id, "is_archived": True}
+
+
+@app.get("/api/owner/menu/audit-logs")
+def owner_menu_audit_logs(
+    _owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    logs = db.query(MenuAuditLog).order_by(MenuAuditLog.id.desc()).limit(50).all()
+    return [
+        {
+            "id": l.id,
+            "menu_item_id": l.menu_item_id,
+            "dish_name": l.dish_name,
+            "action": l.action,
+            "old_value": json.loads(l.old_value_json) if l.old_value_json else None,
+            "new_value": json.loads(l.new_value_json) if l.new_value_json else None,
+            "reason": l.reason,
+            "actor_name": l.actor_name,
+            "actor_role": l.actor_role,
+            "created_at": l.created_at,
+        }
+        for l in logs
+    ]
+
+
+@app.get("/api/kitchen/menu/stock")
+def kitchen_menu_stock(
+    _user: dict = Depends(require_role("KITCHEN", "OWNER")),
+    db: Session = Depends(get_db),
+):
+    items = db.query(MenuItem).filter(MenuItem.is_archived == False).order_by(MenuItem.id.asc()).all()
+    return [
+        {
+            "id": i.id,
+            "name": i.name,
+            "category": i.category,
+            "diet_type": i.diet_type,
+            "in_stock": i.in_stock,
+            "sold_out_reason": i.sold_out_reason,
+            "stock_updated_by_name": i.stock_updated_by_name,
+            "stock_updated_by_role": i.stock_updated_by_role,
+            "stock_updated_at": i.stock_updated_at,
+            "image_url": i.image_url,
+        }
+        for i in items
+    ]
+
+
+@app.patch("/api/kitchen/menu/{item_id}/stock")
+async def kitchen_toggle_menu_stock(
+    item_id: int,
+    payload: StockToggleRequest,
+    user: dict = Depends(require_role("KITCHEN", "OWNER")),
+    db: Session = Depends(get_db),
+):
+    item = db.query(MenuItem).filter(MenuItem.id == item_id, MenuItem.is_archived == False).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    old_stock = item.in_stock
+    item.in_stock = payload.is_available
+    item.sold_out_reason = None if payload.is_available else (payload.reason or "Sold out by kitchen")
+    item.stock_updated_by_name = user.get("name", user.get("sub", "Chef"))
+    item.stock_updated_by_role = user.get("role", "KITCHEN")
+    item.stock_updated_at = now_iso
+    _log_menu_audit(
+        db,
+        item,
+        "STOCK_IN" if payload.is_available else "STOCK_OUT",
+        {"in_stock": old_stock},
+        {"in_stock": item.in_stock},
+        item.sold_out_reason,
+        user,
+    )
+    db.commit()
+    await cache_invalidate_prefix("menu:")
+    await cache_invalidate_prefix("rag:")
+    event_payload = {
+        "event": "MENU_STOCK_UPDATED",
+        "item_id": item.id,
+        "in_stock": item.in_stock,
+        "sold_out_reason": item.sold_out_reason,
+        "updated_by": item.stock_updated_by_name,
+    }
+    await manager.broadcast_all_tables(event_payload)
+    await manager.broadcast("kitchen", event_payload)
+    await manager.broadcast("waiter", event_payload)
+    return event_payload
+
+
+@app.get("/api/combos")
+def list_public_combos(diet_mode: str = "ALL", db: Session = Depends(get_db)):
+    combos = db.query(Combo).filter(Combo.is_active == True, Combo.is_archived == False).all()
+    all_items = {i.id: i for i in db.query(MenuItem).all()}
+    out = []
+    for c in combos:
+        if diet_mode == "VEG" and c.diet_type != "VEG":
+            continue
+        if diet_mode == "NON_VEG" and c.diet_type == "VEG":
+            continue
+        comp = json.loads(c.items_json or "[]")
+        unavailable = []
+        comp_details = []
+        for entry in comp:
+            mi = all_items.get(entry.get("menu_item_id"))
+            if mi:
+                comp_details.append({"id": mi.id, "name": mi.name, "qty": entry.get("qty", 1), "in_stock": mi.in_stock})
+                if not mi.in_stock or mi.is_archived:
+                    unavailable.append(mi.name)
+        out.append(
+            {
+                "id": c.id,
+                "title": c.title,
+                "description": c.description,
+                "diet_type": c.diet_type,
+                "items": comp_details,
+                "normal_total": c.normal_total,
+                "combo_price": c.combo_price,
+                "image_url": c.image_url,
+                "is_orderable": len(unavailable) == 0,
+                "unavailable_item_names": unavailable,
+            }
+        )
+    return out
+
+
+@app.get("/api/owner/combos")
+def owner_list_combos(_owner: dict = Depends(require_role("OWNER")), db: Session = Depends(get_db)):
+    combos = db.query(Combo).filter(Combo.is_archived == False).order_by(Combo.id.desc()).all()
+    return [
+        {
+            "id": c.id,
+            "title": c.title,
+            "description": c.description,
+            "diet_type": c.diet_type,
+            "items": json.loads(c.items_json or "[]"),
+            "normal_total": c.normal_total,
+            "combo_price": c.combo_price,
+            "is_active": c.is_active,
+            "target_days": c.target_days,
+        }
+        for c in combos
+    ]
+
+
+@app.post("/api/owner/combos")
+def owner_create_combo(
+    payload: ComboCreateRequest,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    if len(payload.items) < 2:
+        raise HTTPException(status_code=400, detail="Combo must include at least 2 dishes")
+    normal_total = 0.0
+    for entry in payload.items:
+        mi = db.query(MenuItem).filter(MenuItem.id == entry.menu_item_id, MenuItem.is_archived == False).first()
+        if not mi:
+            raise HTTPException(status_code=404, detail=f"Menu item {entry.menu_item_id} not found")
+        if payload.diet_type.upper() == "VEG" and mi.diet_type == "NON_VEG":
+            raise HTTPException(status_code=400, detail=f"VEG combo cannot contain Non-Veg item '{mi.name}'")
+        normal_total += mi.price * entry.qty
+
+    c = Combo(
+        title=payload.title.strip(),
+        description=payload.description.strip(),
+        diet_type=payload.diet_type.upper(),
+        items_json=json.dumps([i.model_dump() for i in payload.items]),
+        normal_total=round(normal_total, 2),
+        combo_price=payload.combo_price,
+        image_url=payload.image_url,
+        target_days=payload.target_days,
+        is_active=payload.is_active,
+        created_by=owner.get("sub", "owner"),
+    )
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return {"id": c.id, "title": c.title, "combo_price": c.combo_price}
+
+
+@app.patch("/api/owner/combos/{combo_id}/toggle")
+def owner_toggle_combo(combo_id: int, _owner: dict = Depends(require_role("OWNER")), db: Session = Depends(get_db)):
+    c = db.query(Combo).filter(Combo.id == combo_id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Combo not found")
+    c.is_active = not c.is_active
+    db.commit()
+    return {"id": c.id, "is_active": c.is_active}
+
+
+@app.delete("/api/owner/combos/{combo_id}")
+def owner_delete_combo(combo_id: int, _owner: dict = Depends(require_role("OWNER")), db: Session = Depends(get_db)):
+    c = db.query(Combo).filter(Combo.id == combo_id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Combo not found")
+    c.is_archived = True
+    c.is_active = False
+    db.commit()
+    return {"id": c.id, "is_archived": True}
+
+
+# --- Phase 2 & 3: Owner Staff Management (Change Login ID + Undo) & Price Patch ---
+class PricePatchRequest(BaseModel):
+    price: float
+    cost_price: Optional[float] = None
+    reason: Optional[str] = None
+
+
+class OwnerStaffCreateRequest(BaseModel):
+    username: str
+    full_name: str
+    role: str
+    password: str
+
+
+class OwnerStaffUpdateRequest(BaseModel):
+    username: Optional[str] = None
+    full_name: Optional[str] = None
+    role: Optional[str] = None
+    is_active: Optional[bool] = None
+    new_password: Optional[str] = None
+
+
+@app.patch("/api/owner/menu/{item_id}/price")
+async def owner_patch_menu_price(
+    item_id: int,
+    payload: PricePatchRequest,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    if payload.price <= 0 or payload.price > 50000:
+        raise HTTPException(status_code=400, detail="Price must be between 1 and 50000")
+    item = db.query(MenuItem).filter(MenuItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+
+    old_val = {"price": item.price, "cost_price": item.cost_price}
+    item.price = float(payload.price)
+    if payload.cost_price is not None and payload.cost_price >= 0:
+        item.cost_price = float(payload.cost_price)
+    item.updated_at = datetime.now(timezone.utc).isoformat()
+    new_val = {"price": item.price, "cost_price": item.cost_price}
+
+    log = MenuAuditLog(
+        menu_item_id=item.id,
+        dish_name=item.name,
+        action="PRICE_CHANGE",
+        old_value_json=json.dumps(old_val),
+        new_value_json=json.dumps(new_val),
+        reason=payload.reason,
+        actor_user_id=owner.get("uid"),
+        actor_name=owner.get("name", owner.get("sub", "Owner")),
+        actor_role="OWNER",
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+
+    await cache_invalidate_prefix("menu:")
+    await cache_invalidate_prefix("rag:")
+    await manager.broadcast_all_tables({"event": "MENU_UPDATED", "item_id": item.id, "price": item.price})
+    return {"id": item.id, "name": item.name, "price": item.price, "cost_price": item.cost_price, "audit_log_id": log.id}
+
+
+@app.post("/api/owner/menu/audit-logs/{log_id}/undo")
+async def owner_undo_menu_audit(
+    log_id: int,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    log = db.query(MenuAuditLog).filter(MenuAuditLog.id == log_id).first()
+    if not log or not log.old_value_json:
+        raise HTTPException(status_code=404, detail="Reversible audit log not found")
+    item = db.query(MenuItem).filter(MenuItem.id == log.menu_item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+    old_val = json.loads(log.old_value_json)
+    if "price" in old_val and old_val["price"] is not None:
+        item.price = float(old_val["price"])
+    if "cost_price" in old_val and old_val["cost_price"] is not None:
+        item.cost_price = float(old_val["cost_price"])
+    item.updated_at = datetime.now(timezone.utc).isoformat()
+    db.commit()
+    await cache_invalidate_prefix("menu:")
+    await cache_invalidate_prefix("rag:")
+    await manager.broadcast_all_tables({"event": "MENU_UPDATED", "item_id": item.id, "price": item.price})
+    return {"id": item.id, "price": item.price, "cost_price": item.cost_price}
+
+
+@app.post("/api/owner/staff")
+def owner_create_staff(
+    payload: OwnerStaffCreateRequest,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    uname = payload.username.strip().lower()
+    if len(uname) < 3 or len(uname) > 32:
+        raise HTTPException(status_code=400, detail="Username must be 3-32 characters")
+    if len(payload.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    if payload.role.upper() not in ("WAITER", "KITCHEN", "BILLING", "OWNER"):
+        raise HTTPException(status_code=400, detail="Invalid role")
+
+    existing = db.query(StaffUser).filter(StaffUser.username == uname).first()
+    if existing:
+        if existing.is_archived:
+            raise HTTPException(status_code=409, detail="Login ID belongs to an archived account — restore it or choose a different ID")
+        raise HTTPException(status_code=409, detail="Login ID already exists")
+
+    from auth import hash_password
+    u = StaffUser(
+        username=uname,
+        password_hash=hash_password(payload.password),
+        role=payload.role.upper(),
+        full_name=payload.full_name.strip(),
+        is_active=True,
+        is_on_shift=True,
+        token_version=1,
+        is_archived=False,
+    )
+    db.add(u)
+    db.commit()
+    db.refresh(u)
+
+    log = StaffAuditLog(
+        target_user_id=u.id,
+        action="CREATE",
+        summary=f"Created staff {u.username} ({u.role})",
+        before_state_json=None,
+        after_state_json=json.dumps({"username": u.username, "role": u.role, "full_name": u.full_name}),
+        actor_user_id=owner.get("uid"),
+        actor_name=owner.get("name", owner.get("sub", "Owner")),
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+    return {"staff": {"id": u.id, "username": u.username, "role": u.role, "full_name": u.full_name}, "audit_log_id": log.id}
+
+
+@app.patch("/api/owner/staff/{staff_id}")
+def owner_update_staff(
+    staff_id: int,
+    payload: OwnerStaffUpdateRequest,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    u = db.query(StaffUser).filter(StaffUser.id == staff_id).first()
+    if not u:
+        raise HTTPException(status_code=404, detail="Staff user not found")
+
+    before = {
+        "username": u.username,
+        "full_name": u.full_name,
+        "role": u.role,
+        "is_active": u.is_active,
+        "is_archived": u.is_archived,
+    }
+    action = "UPDATE"
+    summary = f"Updated {u.username}"
+
+    if payload.username is not None:
+        new_uname = payload.username.strip().lower()
+        if new_uname != u.username:
+            dup = db.query(StaffUser).filter(StaffUser.username == new_uname, StaffUser.id != u.id).first()
+            if dup:
+                raise HTTPException(status_code=409, detail="Login ID already in use")
+            u.previous_username = u.username
+            u.username = new_uname
+            action = "CHANGE_LOGIN_ID"
+            summary = f"Login ID changed: {before['username']} → {new_uname}"
+
+    if payload.full_name is not None:
+        u.full_name = payload.full_name.strip()
+    if payload.role is not None:
+        u.role = payload.role.upper()
+    if payload.is_active is not None:
+        u.is_active = payload.is_active
+    if payload.new_password:
+        from auth import hash_password
+        u.password_hash = hash_password(payload.new_password)
+
+    u.token_version = (u.token_version or 1) + 1
+    u.updated_at = datetime.now(timezone.utc).isoformat()
+
+    log = StaffAuditLog(
+        target_user_id=u.id,
+        action=action,
+        summary=summary,
+        before_state_json=json.dumps(before),
+        after_state_json=json.dumps({"username": u.username, "full_name": u.full_name, "role": u.role, "is_active": u.is_active}),
+        actor_user_id=owner.get("uid"),
+        actor_name=owner.get("name", owner.get("sub", "Owner")),
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+    return {"staff": {"id": u.id, "username": u.username, "full_name": u.full_name, "role": u.role, "is_active": u.is_active}, "audit_log_id": log.id, "summary": summary}
+
+
+@app.get("/api/owner/staff/audit-logs")
+def owner_staff_audit_logs(_owner: dict = Depends(require_role("OWNER")), db: Session = Depends(get_db)):
+    logs = db.query(StaffAuditLog).order_by(StaffAuditLog.id.desc()).limit(30).all()
+    return [
+        {
+            "id": l.id,
+            "action": l.action,
+            "summary": l.summary,
+            "target_user_id": l.target_user_id,
+            "actor_name": l.actor_name,
+            "is_undone": l.is_undone,
+            "can_undo": not l.is_undone and l.action != "UNDO",
+            "created_at": l.created_at,
+        }
+        for l in logs
+    ]
+
+
+@app.post("/api/owner/staff/audit-logs/{log_id}/undo")
+def owner_undo_staff_audit(
+    log_id: int,
+    owner: dict = Depends(require_role("OWNER")),
+    db: Session = Depends(get_db),
+):
+    log = db.query(StaffAuditLog).filter(StaffAuditLog.id == log_id).first()
+    if not log:
+        raise HTTPException(status_code=404, detail="Audit log not found")
+    if log.is_undone:
+        raise HTTPException(status_code=409, detail="Already undone")
+
+    u = db.query(StaffUser).filter(StaffUser.id == log.target_user_id).first()
+    if not u:
+        raise HTTPException(status_code=404, detail="Target staff user not found")
+
+    if log.action == "CREATE":
+        u.is_archived = True
+        u.is_active = False
+    elif log.before_state_json:
+        prev = json.loads(log.before_state_json)
+        if prev.get("username") and prev["username"] != u.username:
+            dup = db.query(StaffUser).filter(StaffUser.username == prev["username"], StaffUser.id != u.id).first()
+            if dup:
+                raise HTTPException(status_code=409, detail="Cannot undo: previous Login ID is now taken")
+            u.username = prev["username"]
+        if "full_name" in prev:
+            u.full_name = prev["full_name"]
+        if "role" in prev:
+            u.role = prev["role"]
+        if "is_active" in prev:
+            u.is_active = prev["is_active"]
+        if "is_archived" in prev:
+            u.is_archived = prev["is_archived"]
+
+    u.token_version = (u.token_version or 1) + 1
+    log.is_undone = True
+    log.undone_at = datetime.now(timezone.utc).isoformat()
+    db.add(
+        StaffAuditLog(
+            target_user_id=u.id,
+            action="UNDO",
+            summary=f"Undid: {log.summary}",
+            actor_user_id=owner.get("uid"),
+            actor_name=owner.get("name", owner.get("sub", "Owner")),
+        )
+    )
+    db.commit()
+    return {"summary": f"Undid: {log.summary}"}

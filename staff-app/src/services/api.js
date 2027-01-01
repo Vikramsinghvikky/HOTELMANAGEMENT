@@ -114,6 +114,26 @@ export const api = {
     }),
 
   getKitchenBatches: () => request('/api/kitchen/batches'),
+  getKitchenMenuStock: () => request('/api/kitchen/menu/stock'),
+  toggleKitchenMenuStock: (itemId, is_available, reason) =>
+    request(`/api/kitchen/menu/${itemId}/stock`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_available, reason }),
+    }),
+
+  getOwnerMenuEngineering: (days = 30) =>
+    request(`/api/owner/ai/menu-engineering?window_days=${days}`),
+  generateOwnerCombos: () =>
+    request('/api/owner/ai/combos/generate', { method: 'POST' }),
+  approveOwnerCombo: (id) =>
+    request(`/api/owner/ai/combos/${id}/approve`, { method: 'POST' }),
+  dismissOwnerCombo: (id) =>
+    request(`/api/owner/ai/combos/${id}/dismiss`, { method: 'POST' }),
+  getOwnerDemandForecast: (days = 7) =>
+    request(`/api/owner/ai/demand-forecast?days=${days}`),
+  retrainOwnerAI: () =>
+    request('/api/owner/ai/retrain', { method: 'POST' }),
+  getOwnerModelRuns: () => request('/api/owner/ai/model-runs'),
 };
 
 export function connectWS(channelPath, onMessage) {

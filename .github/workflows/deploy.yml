@@ -1,0 +1,41 @@
+name: SmartDine OS CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Backend import & smoke tests
+        run: |
+          cd backend
+          pip install -r requirements.txt
+          python -c "import main; print('Backend import OK')"
+          pytest -q
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Customer App check:images & build
+        run: |
+          cd customer-app
+          npm ci
+          npm run check:images
+          npm run build
+
+      - name: Staff App build
+        run: |
+          cd staff-app
+          npm ci
+          npm run build

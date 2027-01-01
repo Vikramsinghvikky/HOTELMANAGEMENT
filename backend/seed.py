@@ -103,7 +103,8 @@ def seed_database(db: Session):
         ("owner1", "owner123", "OWNER", "Arjun (Owner)"),
     ]
     for uname, pwd, role, full_name in staff_accounts:
-        if not db.query(StaffUser).filter(StaffUser.username == uname).first():
+        existing = db.query(StaffUser).filter(StaffUser.username == uname).first()
+        if not existing:
             db.add(
                 StaffUser(
                     username=uname,
@@ -114,6 +115,8 @@ def seed_database(db: Session):
                     is_on_shift=True,
                 )
             )
+        elif not str(existing.password_hash or "").startswith("$argon2"):
+            existing.password_hash = hash_password(pwd)
     db.commit()
 
     # Balanced initial table-waiter assignment (Tables 1-3 -> waiter1, Tables 4-6 -> waiter2)
@@ -163,12 +166,40 @@ def ensure_sqlite_columns(engine):
         ("tables", "assigned_waiter_id", "INTEGER"),
         ("tables", "assigned_waiter_name", "TEXT"),
         ("staff_users", "is_on_shift", "BOOLEAN NOT NULL DEFAULT 1"),
+        ("staff_users", "token_version", "INTEGER NOT NULL DEFAULT 1"),
+        ("staff_users", "is_archived", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("staff_users", "previous_username", "TEXT"),
+        ("staff_users", "updated_at", "TEXT"),
         ("order_batches", "assigned_waiter_id", "INTEGER"),
         ("order_batches", "assigned_waiter_name", "TEXT"),
         ("order_batches", "approval_status", "TEXT NOT NULL DEFAULT 'APPROVED'"),
         ("order_batches", "approved_by_waiter_id", "INTEGER"),
         ("order_batches", "approved_at", "TEXT"),
         ("order_batches", "rejection_reason", "TEXT"),
+        ("order_batches", "estimated_prep_minutes", "INTEGER"),
+        ("order_batches", "estimated_ready_at", "TEXT"),
+        ("order_batches", "actual_ready_at", "TEXT"),
+        ("order_batches", "preparing_started_at", "TEXT"),
+        ("order_batches", "anomaly_score", "REAL NOT NULL DEFAULT 0.0"),
+        ("order_batches", "anomaly_level", "TEXT NOT NULL DEFAULT 'LOW'"),
+        ("order_batches", "anomaly_reasons_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("order_batches", "needs_waiter_verification", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("order_batches", "diet_restrictions_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("menu_items", "cost_price", "REAL"),
+        ("menu_items", "spice_level", "TEXT NOT NULL DEFAULT 'MEDIUM'"),
+        ("menu_items", "ingredients_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("menu_items", "allergens_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("menu_items", "is_jain_adaptable", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("menu_items", "description_i18n", "TEXT"),
+        ("menu_items", "is_archived", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("menu_items", "sold_out_reason", "TEXT"),
+        ("menu_items", "stock_updated_by_name", "TEXT"),
+        ("menu_items", "stock_updated_by_role", "TEXT"),
+        ("menu_items", "stock_updated_at", "TEXT"),
+        ("menu_items", "image_url", "TEXT"),
+        ("menu_items", "display_order", "INTEGER NOT NULL DEFAULT 0"),
+        ("menu_items", "created_at", "TEXT"),
+        ("menu_items", "updated_at", "TEXT"),
     ]
     with engine.begin() as conn:
         for table_name, col_name, col_def in migrations:

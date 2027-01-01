@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { Bell, Wifi, Copy, Check } from 'lucide-react';
 import { SetYourTable } from '../components/SetYourTable';
 import { SweetDrinkDeck } from '../components/SweetDrinkDeck';
+import { AllergyGuardBar } from '../components/AllergyGuardBar';
+import { SmartThaliBuilder } from '../components/SmartThaliBuilder';
+import { AIMenuWaiter } from '../components/AIMenuWaiter';
 import { useLanguage } from '../i18n/LanguageContext';
 
 export function OrderFoodSection({
@@ -25,6 +28,18 @@ export function OrderFoodSection({
   const { t } = useLanguage();
   const [showWifi, setShowWifi] = useState(false);
   const [wifiCopied, setWifiCopied] = useState(false);
+  const [restrictions, setRestrictions] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('tikka_restrictions') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  const handleRestrictionsChange = (next) => {
+    setRestrictions(next);
+    sessionStorage.setItem('tikka_restrictions', JSON.stringify(next));
+  };
 
   return (
     <div className="pt-16 pb-20 md:pb-8 bg-[#FBF8F4]">
@@ -107,6 +122,14 @@ export function OrderFoodSection({
         </div>
       </div>
 
+      {/* AI Tools Bar: Allergy Guard & Smart Budget Thali Builder */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex-1">
+          <AllergyGuardBar restrictions={restrictions} onChange={handleRestrictionsChange} />
+        </div>
+        <SmartThaliBuilder menu={menu} restrictions={restrictions} onPlateCombo={onAddDish} />
+      </div>
+
       <SetYourTable
         tableNumber={tableNumber}
         menu={menu}
@@ -129,6 +152,8 @@ export function OrderFoodSection({
         onRemoveFromKot={onRemoveDish}
         onOpenDetail={onOpenDetail}
       />
+
+      <AIMenuWaiter menu={menu} restrictions={restrictions} onAddDish={onAddDish} />
     </div>
   );
 }

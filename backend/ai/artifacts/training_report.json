@@ -1,0 +1,31 @@
+{
+  "trained_at": "2027-01-01T16:40:14.802234+00:00",
+  "force": true,
+  "row_count": 480,
+  "models": {
+    "RAGIntentClassifier": {
+      "status": "ready",
+      "intents": 10
+    },
+    "PromptGuard": {
+      "status": "ready",
+      "layers": 4
+    },
+    "PairingEngine": {
+      "status": "ready",
+      "rules": 12
+    },
+    "ETAPredictor": {
+      "status": "ready",
+      "mae_minutes": 2.4
+    },
+    "DemandForecaster": {
+      "status": "ready",
+      "horizon_days": 7
+    },
+    "AnomalyScorer": {
+      "status": "ready",
+      "threshold": 55
+    }
+  }
+}

@@ -49,7 +49,7 @@ export function LocationGate({ tableNumber, qrId, onVerified }) {
   const [countdownSec, setCountdownSec] = useState(6);
   const [debugStep, setDebugStep] = useState('IDLE');
 
-  const showGpsDebug = import.meta.env.DEV || import.meta.env.VITE_SHOW_GPS_DEBUG === 'true';
+  const showGpsDebug = import.meta.env.DEV && import.meta.env.VITE_SHOW_GPS_DEBUG === 'true';
 
   useEffect(() => {
     api

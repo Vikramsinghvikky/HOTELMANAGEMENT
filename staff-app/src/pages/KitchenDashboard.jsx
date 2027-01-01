@@ -26,10 +26,14 @@ export function KitchenDashboard() {
 
   useEffect(() => {
     loadData();
+    const pollId = setInterval(loadData, 4000);
     const disconnect = connectWS('/ws/kitchen', () => {
       loadData();
     });
-    return disconnect;
+    return () => {
+      clearInterval(pollId);
+      disconnect();
+    };
   }, []);
 
   const handleStatus = async (batchId, status) => {
@@ -38,7 +42,9 @@ export function KitchenDashboard() {
   };
 
   const handleToggleStock = async (itemId) => {
-    await api.toggleMenuStock(itemId);
+    const target = menu.find((m) => m.id === itemId);
+    const nextAvail = target ? !target.in_stock : false;
+    await api.toggleKitchenMenuStock(itemId, nextAvail, nextAvail ? null : 'Sold out by kitchen');
     loadData();
   };
 
@@ -50,7 +56,7 @@ export function KitchenDashboard() {
   const columns = [
     {
       title: 'NEW',
-      statusMatch: ['GRACE'],
+      statusMatch: ['NEW', 'GRACE', 'APPROVED'],
       badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
       nextStatus: 'PREPARING',
       nextLabel: 'Start Cooking',

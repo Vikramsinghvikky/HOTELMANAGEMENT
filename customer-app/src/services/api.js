@@ -79,6 +79,33 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  aiMenuChat: (payload) =>
+    request('/api/ai/menu-chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  aiThaliBuilder: (payload) =>
+    request('/api/ai/thali-builder', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  aiPairings: (itemIds, dietMode, restrictions = []) =>
+    request(
+      `/api/ai/pairings?items=${encodeURIComponent(itemIds.join(','))}&diet_mode=${encodeURIComponent(
+        dietMode
+      )}&restrictions=${encodeURIComponent(restrictions.join(','))}`
+    ),
+
+  aiAllergyCheck: (payload) =>
+    request('/api/ai/allergy-check', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  aiTableEta: (tableNo) => request(`/api/ai/eta/table/${tableNo}`),
 };
 
 export function connectWS(channelPath, onMessage) {

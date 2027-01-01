@@ -49,10 +49,14 @@ export function OwnerDashboard() {
   const [locSampling, setLocSampling] = useState(false);
   const [locMsg, setLocMsg] = useState('');
   const [locError, setLocError] = useState('');
+  const [aiEng, setAiEng] = useState(null);
+  const [aiForecast, setAiForecast] = useState(null);
+  const [aiModels, setAiModels] = useState([]);
+  const [retraining, setRetraining] = useState(false);
 
   const loadData = async () => {
     try {
-      const [aData, mData, sData, rData, tData, secData, locData] = await Promise.all([
+      const [aData, mData, sData, rData, tData, secData, locData, engData, fData, modData] = await Promise.all([
         api.getOwnerAnalytics(),
         api.getMenu(),
         api.getOwnerStaff(),
@@ -60,6 +64,9 @@ export function OwnerDashboard() {
         api.getTables(),
         api.getOwnerSecurityEvents().catch(() => []),
         api.getOwnerLocation().catch(() => null),
+        api.getOwnerMenuEngineering(30).catch(() => null),
+        api.getOwnerDemandForecast(7).catch(() => null),
+        api.getOwnerModelRuns().catch(() => []),
       ]);
       setAnalytics(aData);
       setMenu(mData);
@@ -68,6 +75,9 @@ export function OwnerDashboard() {
       setTables(tData);
       setSecurityEvents(secData);
       if (locData) setLocForm(locData);
+      if (engData) setAiEng(engData);
+      if (fData) setAiForecast(fData);
+      if (Array.isArray(modData)) setAiModels(modData);
     } catch {
       // ignore
     }
@@ -502,6 +512,116 @@ export function OwnerDashboard() {
           </button>
         </div>
       </form>
+
+      {/* AI Insights: Menu Engineering, Demand Forecast & Model Health */}
+      <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-2xl bg-[#13171D] border border-white/10 p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-[#E5A93B]">
+              AI Menu Engineering &amp; Combos
+            </h2>
+            <button
+              type="button"
+              onClick={async () => {
+                await api.generateOwnerCombos();
+                loadData();
+              }}
+              className="px-3 py-1 rounded-lg bg-[#E5A93B] text-black text-xs font-bold cursor-pointer"
+            >
+              Generate Combo
+            </button>
+          </div>
+          {aiEng && (
+            <div className="grid grid-cols-4 gap-2 text-center text-xs">
+              {['STAR', 'PLOWHORSE', 'PUZZLE', 'DOG'].map((q) => (
+                <div key={q} className="p-2 rounded-xl bg-black/30 border border-white/10">
+                  <span className="text-[10px] text-stone-400 block">{q}</span>
+                  <span className="font-bold text-white text-sm">
+                    {aiEng.items.filter((i) => i.quadrant === q).length}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-col gap-2 max-h-48 overflow-y-auto">
+            {(aiEng?.combos || []).map((c) => (
+              <div key={c.id} className="p-3 rounded-xl bg-black/30 border border-white/10 text-xs flex flex-col gap-1.5">
+                <div className="flex justify-between font-bold text-white">
+                  <span>{c.title}</span>
+                  <span className="text-[#E5A93B]">₹{c.suggested_price} (vs ₹{c.normal_total})</span>
+                </div>
+                <p className="text-[11px] text-stone-400">{c.rationale}</p>
+                {c.status === 'PENDING' ? (
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.approveOwnerCombo(c.id);
+                        loadData();
+                      }}
+                      className="px-3 py-1 rounded bg-emerald-500 text-black font-bold cursor-pointer"
+                    >
+                      Approve Combo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.dismissOwnerCombo(c.id);
+                        loadData();
+                      }}
+                      className="px-3 py-1 rounded bg-white/10 text-stone-300 cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-[10px] font-bold text-emerald-400">Status: {c.status}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#13171D] border border-white/10 p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-[#E5A93B]">
+              Tomorrow&apos;s Demand Forecast &amp; AI Models
+            </h2>
+            <button
+              type="button"
+              disabled={retraining}
+              onClick={async () => {
+                setRetraining(true);
+                await api.retrainOwnerAI().catch(() => {});
+                setRetraining(false);
+                loadData();
+              }}
+              className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {retraining ? 'Retraining...' : 'Retrain AI Models'}
+            </button>
+          </div>
+          {aiForecast?.tomorrow_prep && (
+            <div className="max-h-40 overflow-y-auto flex flex-col gap-1.5 text-xs">
+              {aiForecast.tomorrow_prep.slice(0, 6).map((p) => (
+                <div key={p.dish_name} className="flex justify-between p-2 rounded-lg bg-black/30 border border-white/5">
+                  <span className="text-white font-medium">{p.dish_name}</span>
+                  <span className="text-[#E5A93B] font-bold">
+                    Prep {p.total_to_prep} ({p.boost_tag})
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="text-[11px] text-stone-400 flex flex-wrap gap-2 pt-1">
+            {aiModels.slice(0, 4).map((m) => (
+              <span key={m.id} className="px-2 py-0.5 rounded bg-white/5 border border-white/10">
+                {m.model_name}: {m.row_count} rows
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

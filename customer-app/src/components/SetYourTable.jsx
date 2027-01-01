@@ -5,6 +5,7 @@ import { FOOD_CATEGORIES, CATEGORY_DOCK } from '../data/tikkaData';
 import { WokImg } from './WokImg';
 import { TickerRibbon } from './TickerRibbon';
 import { RealisticThali } from './RealisticThali';
+import { PairingSuggestions } from './PairingSuggestions';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useDiet, isSharedRefreshment } from '../context/DietContext';
 import { formatINR, getDishPrice } from '../utils/formatINR';
@@ -450,6 +451,10 @@ export function SetYourTable({
                     ))
                   )}
                 </div>
+              )}
+
+              {draftItems.length > 0 && (
+                <PairingSuggestions draftItems={draftItems} menu={menu} onAddDish={onAddDish} />
               )}
 
               {/* SEND ORDER / + ADD MORE ITEMS */}
